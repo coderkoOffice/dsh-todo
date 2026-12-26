@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Todo",
+    "description": "Adds a Todo home page to the left sidebar and a Todo button to the session top bar (float card, right-sidebar tab, and a todo bar above the input box): type a task and press Enter, check it off, drag to reorder or nest, and hover a task for priority, subtasks, reminders and delete-with-undo. You can open a task's conversation dialog and switch between light and dark skins. With auto-link on, DSH user messages become todos and the model configured in DSH shortens titles and suggests subtasks (requests use DSH's own model routing). Tasks are stored only on this machine (~/.dsh/dsh-todo/state.json); nothing is uploaded."
+  }
+}
