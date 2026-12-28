@@ -5,5 +5,7 @@
       # Loader activation the Node half can start before webServer exists;
       # declaring the dependency here makes Loader wait, avoiding the race
       # that left the route unregistered (client saw HTTP 404).
-      inject: [webServer, timer, sessions, workspaceRegistry, llm, agentDefaultModel, tools]
+      # No `timer` dependency: DSH 0.4 moved that service to `std:timer`, and
+      # the boot sync now uses plain host setTimeout.
+      inject: [webServer, sessions, workspaceRegistry, llm, agentDefaultModel, tools]
       config: {}

@@ -213,3 +213,40 @@ test('a workspace deleted while the plugin was not running is pruned on the next
     assert.equal(d.state.devices[0].projects[0].roots[0].title, '保留任务');
   });
 });
+
+test('DSH 0.4 workspace entities expose directories through environments and resolve sessions by id', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-todo-http-'));
+  class WorkspaceEntity {
+    constructor(id, title, defaultEnvironmentId) {
+      this.id = id;
+      this._title = title;
+      this.defaultEnvironmentId = defaultEnvironmentId;
+    }
+    get title() { return this._title; }
+    // No own `path` property: DSH 0.4 removed Workspace.path.
+  }
+  const envDirs = { 'env-a': '/tmp/shared-dir', 'env-b': '/tmp/shared-dir' };
+  const wsA = new WorkspaceEntity('ws-a', '工作区 A', 'env-a');
+  const wsB = new WorkspaceEntity('ws-b', '工作区 B', 'env-b');
+  const registry = {
+    list: () => [wsA, wsB],
+    environments: { mainDirectory: (id) => envDirs[id] },
+    resolveBySession: (sessionId) => (sessionId === 'session-b' ? wsB : sessionId === 'session-a' ? wsA : undefined)
+  };
+  const ctx = fakeCtx(makePm(), { workspaceRegistry: registry });
+  apply(ctx, { dataDir: dir });
+  ctx.emit('app-boot/config-reload');
+  await withServer(ctx, async (base) => {
+    const state = await (await fetch(base + '/api/dsh-todo/state')).json();
+    const projects = state.state.devices[0].projects;
+    assert.equal(projects.length, 2, 'both workspaces mirrored via environment main directories');
+    assert.ok(projects.every((p) => p.dshCwd === '/tmp/shared-dir'));
+    assert.deepEqual(projects.map((p) => p.dshWorkspaceId).sort(), ['ws-a', 'ws-b']);
+
+    // A session belongs to ws-b even though ws-b shares ws-a's directory.
+    ctx.emit('api-session/added', { sessionId: 'session-b', cwd: '/tmp/shared-dir' });
+    const after = (await (await fetch(base + '/api/dsh-todo/state')).json()).state;
+    const active = after.devices[0].projects.find((p) => p.id === after.activeProjectId);
+    assert.equal(active.dshWorkspaceId, 'ws-b');
+  });
+});

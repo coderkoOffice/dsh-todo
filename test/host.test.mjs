@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeState, seedState, stripDemoData, createStore, dataDirectory, splitUserMessage, messageText, applyChatMessage, reconcileWorkspaceTodos, sanitizeWorkspaceIcon } from '../index.js';
+import { normalizeState, seedState, stripDemoData, createStore, dataDirectory, splitUserMessage, messageText, applyChatMessage, reconcileWorkspaceTodos, sanitizeWorkspaceIcon, workspaceDirectory } from '../index.js';
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-todo-test-'));
@@ -455,4 +455,36 @@ test('reconcileWorkspaceTodos retitles linked projects to the authoritative DSH 
   const third = reconcileWorkspaceTodos(state, workspaces);
   assert.equal(third.retitled, 1);
   assert.equal(projects.find((p) => p.id === 'session-created').name, '改名后的工作区');
+});
+
+test('workspaceDirectory reads DSH 0.4 default-environment directory and keeps legacy path support', () => {
+  const registry = { environments: { mainDirectory: (id) => (id === 'env-1' ? '/tmp/env-dir' : '') } };
+  assert.equal(workspaceDirectory(registry, { id: 'ws-1', defaultEnvironmentId: 'env-1' }), '/tmp/env-dir');
+  assert.equal(workspaceDirectory(registry, { id: 'ws-2', path: '/tmp/legacy', defaultEnvironmentId: 'env-missing' }), '/tmp/legacy',
+    'legacy Workspace.path still wins when present');
+  assert.equal(workspaceDirectory(registry, { id: 'ws-3', defaultEnvironmentId: 'env-missing' }), '');
+  assert.equal(workspaceDirectory(null, { id: 'ws-4' }), '');
+});
+
+test('reconcileWorkspaceTodos keeps two DSH workspaces that share one main directory apart', () => {
+  const state = normalizeState({ devices: [{ id: 'local', name: 'L', kind: 'local', projects: [
+    { id: 'old-a', name: '旧 A', dshCwd: '/tmp/shared', dshWorkspaceId: 'ws-a',
+      roots: [{ id: 't1', title: 'A 的任务', subs: [] }], trash: [] }
+  ] }], activeDeviceId: 'local', activeProjectId: 'old-a' });
+  const workspaces = [
+    { id: 'ws-a', path: '/tmp/shared', title: 'A' },
+    { id: 'ws-b', path: '/tmp/shared', title: 'B' }
+  ];
+  const result = reconcileWorkspaceTodos(state, workspaces);
+  assert.equal(result.added, 1, 'B gets its own todo workspace despite sharing the directory');
+  assert.equal(result.removed, 0);
+  const projects = state.devices[0].projects;
+  const a = projects.find((p) => p.dshWorkspaceId === 'ws-a');
+  const b = projects.find((p) => p.dshWorkspaceId === 'ws-b');
+  assert.ok(a && b);
+  assert.equal(a.id, 'old-a');
+  assert.equal(a.roots[0].title, 'A 的任务', 'A keeps its tasks');
+  assert.equal(b.roots.length, 0);
+  const again = reconcileWorkspaceTodos(state, workspaces);
+  assert.equal(again.changed, false, 'duplicate-directory sync is idempotent');
 });

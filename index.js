@@ -29,7 +29,9 @@ export const API_PREFIX = '/api/dsh-todo';
 // Cordis plugin-level dependencies: every service the Host half reads through
 // ctx.get / ctx.<service> must be declared, or the fiber fails on first access
 // ("cannot get property ... without inject"). Kept in sync with cordis.patch.yml.
-export const inject = ['webServer', 'timer', 'sessions', 'workspaceRegistry', 'llm', 'agentDefaultModel', 'tools'];
+// The boot sync uses plain host setTimeout, so the plugin does not depend on
+// DSH's timer service (renamed `timer` → `std:timer` in DSH 0.4) at all.
+export const inject = ['webServer', 'sessions', 'workspaceRegistry', 'llm', 'agentDefaultModel', 'tools'];
 
 const MAX_DEPTH = 16;
 const MAX_NODES = 5000;
@@ -43,13 +45,46 @@ function newProjectId() {
   return 'p' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
 }
 
-/** Current DSH workspace registrations, or null when the service is unavailable. */
+/**
+ * Directory of a DSH workspace registration.
+ *
+ * DSH 0.4 moved the directory from `Workspace.path` into the workspace's
+ * default environment (`workspaceRegistry.environments.mainDirectory`).
+ * Older DSH still exposes `path` directly, so read that first and fall back
+ * to the environment when the property is gone.
+ */
+export function workspaceDirectory(registry, workspace) {
+  if (!workspace || typeof workspace !== 'object') return '';
+  if (typeof workspace.path === 'string' && workspace.path) return workspace.path;
+  const environments = registry && registry.environments;
+  const environmentId = workspace.defaultEnvironmentId;
+  if (!environmentId || !environments || typeof environments.mainDirectory !== 'function') return '';
+  try {
+    const directory = environments.mainDirectory(environmentId);
+    return typeof directory === 'string' ? directory : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Current DSH workspace registrations in the shape this plugin uses
+ * (`{ id, title, path }`), or null when the service is unavailable.
+ */
 function listWorkspaces(ctx) {
   try {
     const registry = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : undefined;
     if (!registry || typeof registry.list !== 'function') return null;
     const list = registry.list();
-    return Array.isArray(list) ? list : null;
+    if (!Array.isArray(list)) return null;
+    return list.map((workspace) => {
+      if (!workspace || typeof workspace !== 'object') return workspace;
+      const directory = workspaceDirectory(registry, workspace);
+      if (!directory || directory === workspace.path) return workspace;
+      // DSH 0.4's Workspace is an entity with getter fields; project only the
+      // fields consumed below so its getters are not lost by a spread.
+      return { id: workspace.id, title: workspace.title, path: directory };
+    });
   } catch {
     return null;
   }
@@ -655,11 +690,14 @@ export function reconcileWorkspaceTodos(state, workspaces) {
   });
 
   // 2. Link existing cwd-matched projects (created before the id was stored).
-  const covered = new Set();
+  const coveredIds = new Set();
   for (const p of dev.projects) {
     if (!p) continue;
-    const match = p.dshCwd ? byPath.get(p.dshCwd) : null;
-    const official = match || (p.dshWorkspaceId ? byId.get(String(p.dshWorkspaceId)) : null);
+    // Prefer the explicit workspace id: DSH 0.4 allows several workspaces to
+    // share one main directory, so a directory alone no longer identifies one.
+    const byStoredId = p.dshWorkspaceId ? byId.get(String(p.dshWorkspaceId)) : null;
+    const match = byStoredId || (p.dshCwd ? byPath.get(p.dshCwd) : null);
+    const official = match;
     if (match) {
       if (p.dshWorkspaceId !== match.id) {
         p.dshWorkspaceId = match.id;
@@ -668,7 +706,7 @@ export function reconcileWorkspaceTodos(state, workspaces) {
       }
     }
     if (official) {
-      covered.add(official.path);
+      coveredIds.add(official.id);
       // DSH owns the display title of a registered workspace: a project first
       // created from a session cwd (or renamed inside DSH) must follow the
       // authoritative workspace title, never the folder path segment.
@@ -682,7 +720,7 @@ export function reconcileWorkspaceTodos(state, workspaces) {
 
   // 3. Newly registered DSH workspace → new empty todo workspace.
   for (const w of byId.values()) {
-    if (covered.has(w.path)) continue;
+    if (coveredIds.has(w.id)) continue;
     dev.projects.push({
       id: newProjectId(),
       name: w.title || w.path.split('/').filter(Boolean).pop() || '工作区',
@@ -690,7 +728,7 @@ export function reconcileWorkspaceTodos(state, workspaces) {
       dshWorkspaceId: w.id,
       roots: [], trash: []
     });
-    covered.add(w.path);
+    coveredIds.add(w.id);
     result.added += 1;
     result.changed = true;
   }
@@ -1739,6 +1777,20 @@ export function apply(ctx, config = {}) {
     const match = list.find((w) => w && w.path === cwd);
     return match && match.id ? String(match.id) : '';
   };
+  // DSH 0.4 no longer derives workspace membership from a Session's directory;
+  // ask the registry which workspace accounts the Session before falling back
+  // to the directory match used by older releases.
+  const workspaceIdForSession = (sessionId, cwd) => {
+    if (sessionId) {
+      try {
+        const registry = typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : undefined;
+        const hit = registry && typeof registry.resolveBySession === 'function'
+          ? registry.resolveBySession(sessionId) : null;
+        if (hit && hit.id) return String(hit.id);
+      } catch { /* fall back to the directory lookup */ }
+    }
+    return workspaceIdForCwd(cwd);
+  };
 
   // Auto-link DSH conversations into the todo tree.
   // `agent/inbox/inserted` fires when a user message enters the live inbox,
@@ -1928,7 +1980,7 @@ export function apply(ctx, config = {}) {
         if (sess && sess.header && sess.header.cwd) cwd = String(sess.header.cwd);
       } catch { /* cwd is best-effort */ }
       const changed = applyChatMessage(store.get(), {
-        sessionId, text, cwd, workspaceId: workspaceIdForCwd(cwd),
+        sessionId, text, cwd, workspaceId: workspaceIdForSession(sessionId, cwd),
         workspaceTitle: cwd.split('/').filter(Boolean).pop()
       });
       if (changed) {
@@ -1953,8 +2005,9 @@ export function apply(ctx, config = {}) {
     if (cwd) {
       const dev = state.devices.find((d) => d && d.id === state.activeDeviceId) || state.devices[0];
       if (dev && Array.isArray(dev.projects)) {
-        let proj = dev.projects.find((p) => p && p.dshCwd === cwd);
-        const workspaceId = workspaceIdForCwd(cwd);
+        const workspaceId = workspaceIdForSession(sessionId, cwd);
+        let proj = (workspaceId && dev.projects.find((p) => p && p.dshWorkspaceId === workspaceId))
+          || dev.projects.find((p) => p && p.dshCwd === cwd);
         const officialTitle = dshWorkspaceTitleFor(listWorkspaces(ctx), workspaceId, cwd);
         if (!proj) {
           proj = {
@@ -2016,11 +2069,13 @@ export function apply(ctx, config = {}) {
   });
   ctx.on('app-boot/config-reload', syncWorkspaces);
   // Also try shortly after boot in case the reload event already passed.
-  // `ctx.setTimeout` is the injected `timer` service; accessing it without
-  // declaring the dependency throws "cannot get property timer without inject"
-  // and fails the whole plugin fiber (which silently drops the web route).
-  const timer = typeof ctx.get === 'function' ? ctx.get('timer') : undefined;
-  if (timer && typeof timer.timeout === 'function') timer.timeout(syncWorkspaces, 1500);
+  // Plain host setTimeout keeps this nudge independent of DSH's timer service,
+  // whose Cordis key moved from `timer` to `std:timer` in DSH 0.4.
+  const bootSyncTimer = setTimeout(syncWorkspaces, 1500);
+  if (bootSyncTimer && typeof bootSyncTimer.unref === 'function') bootSyncTimer.unref();
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => () => clearTimeout(bootSyncTimer), 'dsh-todo: boot workspace sync');
+  }
 
   // plugin-manager/update-state: remember each request's step history so the
   // client can show checking → removing → installing / restoring.

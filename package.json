@@ -1,6 +1,6 @@
 {
   "name": "dsh-todo-coderko",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "A Todo list for DeepSeek Harness: a nested task tree in the left sidebar with drag-to-reorder, drag-to-nest, priorities, subtasks, trash and undo.",
   "type": "module",
   "license": "MIT",
@@ -24,9 +24,6 @@
     "docs",
     "README.md"
   ],
-  "engines": {
-    "dsh": "^0.3.0-rc.4"
-  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

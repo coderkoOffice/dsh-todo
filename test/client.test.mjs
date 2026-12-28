@@ -34,7 +34,7 @@ function state() {
 
 test('module shape', () => {
   assert.equal(def.id, 'dsh-todo-coderko');
-  assert.deepEqual(plain(mod.inject), ['slots', 'locale', 'theme', 'sessions', 'workspaces', 'uiWorkspace', 'uiSession', 'uiSession.sessionStatus']);
+  assert.deepEqual(plain(mod.inject), ['slots', 'locale', 'theme', 'sessions', 'workspaces', 'uiWorkspace', 'uiSession', 'uiSession:sessionStatus']);
   assert.equal(typeof mod.apply, 'function');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-theme'),

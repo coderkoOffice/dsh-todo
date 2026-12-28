@@ -8041,7 +8041,9 @@ ${MULTILINE_CSS}
       );
 
       // Sync DSH's authoritative per-session status onto linked todo roots.
-      ctx.inject(['uiSession', 'uiSession.sessionStatus'], (scope) => {
+      // DSH 0.4 uses `:` for associated Cordis service keys; the old dotted
+      // spelling is only a temporary compatibility alias there.
+      ctx.inject(['uiSession', 'uiSession:sessionStatus'], (scope) => {
         scope.effect(() => {
           const status = scope.uiSession && scope.uiSession.sessionStatus;
           if (!status || typeof status.getSnapshot !== 'function' || typeof status.subscribe !== 'function') return undefined;
@@ -8147,7 +8149,7 @@ ${MULTILINE_CSS}
     }
 
     return {
-      inject: ['slots', 'locale', 'theme', 'sessions', 'workspaces', 'uiWorkspace', 'uiSession', 'uiSession.sessionStatus'],
+      inject: ['slots', 'locale', 'theme', 'sessions', 'workspaces', 'uiWorkspace', 'uiSession', 'uiSession:sessionStatus'],
       apply,
       __test: { applyDrop, findPath, subtreeHas, statsOf, childStats, cyclePrio, clone, TodoPanel, TodoMasterDetail, TodoFloat, TodoDock, SkinSwitch, zh, en, floatDockMode, measureFloatLayout, _store: store,
         deriveDshStatus, setDshStatuses, getDshStatusSnap, subscribeDshStatus, withDshStatus, islandSummaryOf, BlankSessionTodoToggle,
