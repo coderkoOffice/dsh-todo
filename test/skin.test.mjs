@@ -810,7 +810,7 @@ test('TodoFloat shell wiring: bubble-level skin attrs/colorScheme, theme passthr
   assert.match(body, /colorScheme: floatSkin/);
   assert.match(body, /'data-dsh-todo-skin': floatSkin/);
   assert.match(body, /'data-dsh-todo-skin-mode': skinMode/);
-  assert.match(body, /h\(TodoPanel, \{ ctx, variant: 'float', useTheme: props\.useTheme \}\)/,
+  assert.match(body, /h\(TodoPanel, \{ ctx, variant: 'float', useTheme: props\.useTheme,/,
     'the nested proto gets the official theme reader, not a copied colour');
   // Regression guards for the two browser-found white/black inheritance bugs:
   assert.match(SRC, /\.dsh-todo-proto\{background:var\(--bg\);color:var\(--fg\)\}/,

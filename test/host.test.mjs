@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeState, seedState, stripDemoData, createStore, dataDirectory, splitUserMessage, messageText, applyChatMessage, reconcileWorkspaceTodos } from '../index.js';
+import { normalizeState, seedState, stripDemoData, createStore, dataDirectory, splitUserMessage, messageText, applyChatMessage, reconcileWorkspaceTodos, sanitizeWorkspaceIcon } from '../index.js';
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-todo-test-'));
@@ -62,6 +62,32 @@ test('normalizeState rejects malformed input', () => {
   assert.throws(() => normalizeState({ roots: [{ id: 'a' }, { id: 'a' }] }), /duplicate/);
   assert.throws(() => normalizeState({ roots: [{ id: 'a', title: 'x', subs: [{ id: 'b' }, { id: 'b' }] }] }), /duplicate/);
   assert.throws(() => normalizeState({ roots: [{ title: 'no id' }] }), /id is missing/);
+});
+
+test('workspace icons survive normalize/save only as bounded raster data URLs', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(sanitizeWorkspaceIcon(png), png);
+  assert.equal(sanitizeWorkspaceIcon('data:image/svg+xml;base64,PHN2Zz4='), '', 'SVG markup is never persisted');
+  assert.equal(sanitizeWorkspaceIcon('javascript:alert(1)'), '');
+  assert.equal(sanitizeWorkspaceIcon('data:image/png;base64,' + 'A'.repeat(96 * 1024)), '', 'oversized icon rejected');
+
+  const raw = { schema: 2, devices: [{ id: 'local', name: 'L', kind: 'local', projects: [
+    { id: 'p1', name: 'A', icon: png, roots: [], trash: [] },
+    { id: 'p2', name: 'B', icon: 'data:image/svg+xml;base64,PHN2Zz4=', roots: [], trash: [] },
+    { id: 'p3', name: 'C', icon: 'not-an-icon', roots: [], trash: [] },
+    { id: 'p4', name: 'D', roots: [], trash: [] }
+  ] }], activeDeviceId: 'local', activeProjectId: 'p1' };
+  const n = normalizeState(raw);
+  assert.equal(n.devices[0].projects[0].icon, png, 'a valid icon round-trips through state normalization');
+  for (const p of n.devices[0].projects.slice(1)) assert.equal('icon' in p, false, 'invalid/missing icons are dropped');
+
+  const dir = tmpDir();
+  const store = createStore({ dataDir: dir });
+  store.save(n);
+  const disk = JSON.parse(fs.readFileSync(store.file, 'utf8'));
+  assert.equal(disk.devices[0].projects[0].icon, png, 'the icon is written to state.json');
+  const reloaded = createStore({ dataDir: dir });
+  assert.equal(reloaded.get().devices[0].projects[0].icon, png, 'the icon is kept after reload');
 });
 
 test('createStore seeds an empty real state, saves and reloads', () => {
@@ -400,4 +426,33 @@ test('a dialog task is linked only when its first message is sent, not on dialog
   assert.equal(clicked.sessionId, 's-new', 'link is created only after the first sent message');
   assert.deepEqual(clicked.conv.map((m) => m.text), ['从弹窗发出的第一条']);
   assert.equal(state.pendingDialogSession, undefined, 'handshake is consumed');
+});
+
+test('reconcileWorkspaceTodos retitles linked projects to the authoritative DSH workspace title', () => {
+  const state = normalizeState({ devices: [{ id: 'local', name: 'L', kind: 'local', projects: [
+    { id: 'session-created', name: 'my-folder', dshCwd: '/Users/x/Projects/my-folder',
+      dshWorkspaceId: 'ws-1', roots: [{ id: 't1', title: '任务', subs: [] }], trash: [] },
+    { id: 'legacy', name: 'renamed-before', dshCwd: '/Users/x/Projects/other', roots: [], trash: [] },
+    { id: 'todo-only', name: '我自建', roots: [], trash: [] }
+  ] }], activeDeviceId: 'local', activeProjectId: 'session-created' });
+  const workspaces = [
+    { id: 'ws-1', path: '/Users/x/Projects/my-folder', title: '我的工作区' },
+    { id: 'ws-2', path: '/Users/x/Projects/other', title: '新标题' }
+  ];
+  const first = reconcileWorkspaceTodos(state, workspaces);
+  const projects = state.devices[0].projects;
+  assert.equal(first.retitled, 2, 'both the cwd-derived project and the renamed one follow DSH');
+  assert.equal(projects.find((p) => p.id === 'session-created').name, '我的工作区');
+  assert.equal(projects.find((p) => p.id === 'session-created').roots[0].title, '任务');
+  assert.equal(projects.find((p) => p.id === 'legacy').dshWorkspaceId, 'ws-2');
+  assert.equal(projects.find((p) => p.id === 'legacy').name, '新标题');
+  assert.equal(projects.find((p) => p.id === 'todo-only').name, '我自建', 'todo-only workspace keeps its own name');
+  const again = reconcileWorkspaceTodos(state, workspaces);
+  assert.equal(again.changed, false, 'retitling is idempotent');
+
+  // A later DSH rename propagates on the next sync.
+  workspaces[0] = { id: 'ws-1', path: '/Users/x/Projects/my-folder', title: '改名后的工作区' };
+  const third = reconcileWorkspaceTodos(state, workspaces);
+  assert.equal(third.retitled, 1);
+  assert.equal(projects.find((p) => p.id === 'session-created').name, '改名后的工作区');
 });

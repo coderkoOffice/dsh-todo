@@ -8,6 +8,9 @@
  *   POST /api/dsh-todo/update            → { ok, result }       body: { version, registry?, requestId? }
  *   GET  /api/dsh-todo/update/progress   → { ok, steps }        ?requestId=...
  *
+ * Agent tool: `todo_manage` on ctx.tools (list / add / update / delete / clear /
+ * switch_workspace) over the same store — see the `todo_manage` section below.
+ *
  * The update endpoints delegate to the Host `pluginManager` service; this
  * plugin never queries npm / GitHub on its own.
  */
@@ -26,7 +29,7 @@ export const API_PREFIX = '/api/dsh-todo';
 // Cordis plugin-level dependencies: every service the Host half reads through
 // ctx.get / ctx.<service> must be declared, or the fiber fails on first access
 // ("cannot get property ... without inject"). Kept in sync with cordis.patch.yml.
-export const inject = ['webServer', 'timer', 'sessions', 'workspaceRegistry', 'llm', 'agentDefaultModel'];
+export const inject = ['webServer', 'timer', 'sessions', 'workspaceRegistry', 'llm', 'agentDefaultModel', 'tools'];
 
 const MAX_DEPTH = 16;
 const MAX_NODES = 5000;
@@ -50,6 +53,15 @@ function listWorkspaces(ctx) {
   } catch {
     return null;
   }
+}
+
+/** Authoritative DSH workspace title for a directory / registration id, if any. */
+function dshWorkspaceTitleFor(workspaces, id, cwd) {
+  if (!Array.isArray(workspaces)) return '';
+  const byId = id ? workspaces.find((w) => w && String(w.id) === String(id)) : null;
+  const entry = byId || (cwd ? workspaces.find((w) => w && w.path === cwd) : null);
+  const title = entry && typeof entry.title === 'string' ? entry.title.trim() : '';
+  return title;
 }
 
 // Ids shipped by earlier builds as demo devices / workspaces / tasks. They are
@@ -525,8 +537,21 @@ function normalizeTrash(list) {
   return trash;
 }
 
+// A workspace icon is a tiny raster data URL produced by the client's
+// 64×64 canvas resizer. Keep the host validation just as strict: only PNG /
+// JPEG / WebP base64 payloads within a bounded size may be persisted (an SVG
+// data URL could carry markup, and the client always rasterizes SVG first).
+const WS_ICON_MAX_CHARS = 96 * 1024;
+const WS_ICON_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+export function sanitizeWorkspaceIcon(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > WS_ICON_MAX_CHARS) return '';
+  return WS_ICON_DATA_URL.test(value) ? value : '';
+}
+
 function normalizeProject(raw, n) {
   const p = raw && typeof raw === 'object' ? raw : {};
+  const icon = sanitizeWorkspaceIcon(p.icon);
   const counter = { n: 0 };
   const seen = new Set();
   return {
@@ -535,6 +560,10 @@ function normalizeProject(raw, n) {
     ...(typeof p.dshCwd === 'string' && p.dshCwd ? { dshCwd: asString(p.dshCwd, 400) } : {}),
     ...(typeof p.dshWorkspaceId === 'string' && p.dshWorkspaceId
       ? { dshWorkspaceId: asString(p.dshWorkspaceId, 120) } : {}),
+    // Optional custom island icon: a small raster data URL uploaded from the
+    // workspace-tab dialog. Only well-formed image data survives a round-trip
+    // through state.json; anything else falls back to the initial letter.
+    ...(icon ? { icon } : {}),
     roots: Array.isArray(p.roots) ? p.roots.map((x) => normalizeNode(x, 0, seen, counter)) : [],
     trash: normalizeTrash(p.trash)
   };
@@ -581,7 +610,7 @@ function ensureActiveProject(state) {
  * left alone.
  */
 export function reconcileWorkspaceTodos(state, workspaces) {
-  const result = { changed: false, removed: 0, added: 0, linked: 0 };
+  const result = { changed: false, removed: 0, added: 0, linked: 0, retitled: 0 };
   if (!state || typeof state !== 'object' || !Array.isArray(state.devices) || !Array.isArray(workspaces)) return result;
   const dev = state.devices.find((d) => d && d.kind === 'local') || state.devices[0];
   if (!dev || !Array.isArray(dev.projects)) return result;
@@ -630,15 +659,24 @@ export function reconcileWorkspaceTodos(state, workspaces) {
   for (const p of dev.projects) {
     if (!p) continue;
     const match = p.dshCwd ? byPath.get(p.dshCwd) : null;
+    const official = match || (p.dshWorkspaceId ? byId.get(String(p.dshWorkspaceId)) : null);
     if (match) {
       if (p.dshWorkspaceId !== match.id) {
         p.dshWorkspaceId = match.id;
         result.linked += 1;
         result.changed = true;
       }
-      covered.add(match.path);
-    } else if (p.dshWorkspaceId && byId.has(String(p.dshWorkspaceId))) {
-      covered.add(byId.get(String(p.dshWorkspaceId)).path);
+    }
+    if (official) {
+      covered.add(official.path);
+      // DSH owns the display title of a registered workspace: a project first
+      // created from a session cwd (or renamed inside DSH) must follow the
+      // authoritative workspace title, never the folder path segment.
+      if (official.title && p.name !== official.title) {
+        p.name = official.title;
+        result.retitled += 1;
+        result.changed = true;
+      }
     }
   }
 
@@ -746,15 +784,804 @@ export function createStore(config = {}) {
     state = seedState();
     try { writeAtomic(file, JSON.stringify(state, null, 2)); } catch { /* read-only disk: stay in memory */ }
   }
+  let lastUpdatedAt = Number.isFinite(state && state.updatedAt) ? state.updatedAt : 0;
   return {
     file,
     get() { return state; },
     loadError() { return loadError ? String(loadError.message || loadError) : null; },
     save(raw) {
       const next = normalizeState(raw);
+      // The Client only adopts a host snapshot when updatedAt changes, so two
+      // saves within the same millisecond must still produce a newer value.
+      const floor = Math.max(
+        lastUpdatedAt,
+        Number.isFinite(state && state.updatedAt) ? state.updatedAt : 0
+      );
+      if (next.updatedAt <= floor) next.updatedAt = floor + 1;
+      lastUpdatedAt = next.updatedAt;
       state = next;
       try { writeAtomic(file, JSON.stringify(next, null, 2)); } catch (err) { throw new Error('无法写入待办数据：' + (err.message || err)); }
       return state;
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Native Agent tool: `todo_manage` (registered on DSH's `tools` service).
+//
+// One model-visible tool over the same createStore state the Client polls:
+// action = list / add / update / delete / clear / switch_workspace.
+// Every argument and target is validated before a structured clone of the
+// state is mutated and saved; a failed request never reaches the disk and the
+// in-memory state is only replaced by createStore.save on success.
+// ---------------------------------------------------------------------------
+
+const TODO_TOOL_NAME = 'todo_manage';
+const TODO_ACTIONS = ['list', 'add', 'update', 'delete', 'clear', 'switch_workspace'];
+const TODO_PRIO_NAMES = ['none', 'low', 'medium', 'high'];
+const TODO_PRIO_TO_VALUE = { none: 0, low: 1, medium: 2, high: 3 };
+const TODO_TITLE_MAX = 500;
+const TODO_LIST_MAX_TASKS = 200;
+const TODO_LIST_MAX_CHARS = 16000;
+
+const TODO_ACTION_PARAMS = {
+  list: ['action', 'workspace'],
+  add: ['action', 'workspace', 'title', 'parentId'],
+  update: ['action', 'id', 'workspace', 'title', 'parentId', 'prio', 'done', 'open'],
+  delete: ['action', 'id', 'workspace'],
+  clear: ['action', 'workspace', 'allWorkspaces'],
+  switch_workspace: ['action', 'workspace']
+};
+
+const TODO_TOOL_DESCRIPTION = [
+  'Manage the user\'s tasks in the DSH "待办" (Todo) panel — the user-facing task tree, NOT the agent\'s own plan list (todo_write).',
+  'Call list first to discover workspace names/ids and task ids. Workspaces are the Todo tabs of the active device; switch_workspace only selects a Todo tab and never changes the DSH session cwd.',
+  'add requires title and appends a root task in the active/given workspace, or as the last child of parentId; with parentId the parent\'s workspace is used and a workspace argument, if any, must match it. add always creates prio=none, done=false, titleSource=user.',
+  'update requires id and at least one of title, done, prio, open, parentId, workspace. title sets titleSource=user. parentId re-parents the task (null = move to root; self/descendant targets are rejected). workspace moves the task to that workspace (to its root unless parentId is also given).',
+  'delete moves the task and its whole subtree into the workspace trash; clear moves every root of the current/selected workspace (or every workspace of the active device when allWorkspaces=true) into trash. Both are recoverable, keep existing trash, and are not permanent deletes.',
+  'list is read-only and bounded (at most 200 tasks and about 16000 characters; truncated=true means more exist). Errors are readable messages and never change the stored todo state. Examples: "把 xx 加到待办" → add; "xxx 做完了" → update done:true; "切到 工作区A" → list then switch_workspace.'
+].join(' ');
+
+function todoParametersSchema() {
+  const nullableString = () => ({ oneOf: [{ type: 'string' }, { type: 'null' }] });
+  return {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      action: {
+        type: 'string',
+        enum: TODO_ACTIONS.slice(),
+        description: 'Required. list = read workspaces + the task tree (never changes state); add; update; delete; clear; switch_workspace.'
+      },
+      workspace: {
+        type: 'string',
+        description: 'Workspace name (case-insensitive) or id on the active device. list/clear: which workspace to target (default: the active one). add: destination unless parentId is given (then it must match the parent\'s workspace). update: destination workspace to move the task to (default: keep its workspace). delete: if given, the task must live in this workspace. switch_workspace: required target. Omit to use the active workspace.'
+      },
+      id: {
+        type: 'string',
+        description: 'Task id from list. Required for update and delete.'
+      },
+      title: {
+        type: 'string',
+        description: 'Required for add; optional for update. Trimmed, must be non-empty and at most 500 characters; internal line breaks are kept. On update this sets titleSource="user".'
+      },
+      parentId: {
+        ...nullableString(),
+        description: 'Task id of the parent (add/update). add: append as the parent\'s last subtask. update: re-parent the task, null moves it to the workspace root. With update + workspace, parentId is looked up in the destination workspace. A task cannot be its own parent or moved under its descendants. Omit on update to keep the current parent.'
+      },
+      prio: {
+        type: 'string',
+        enum: TODO_PRIO_NAMES.slice(),
+        description: 'Priority: none (0), low (1), medium (2), high (3). update only; add always creates prio=none.'
+      },
+      done: {
+        type: 'boolean',
+        description: 'true marks the task done, false reopens it. update only.'
+      },
+      open: {
+        type: 'boolean',
+        description: 'true expands the task, false collapses it. update only.'
+      },
+      allWorkspaces: {
+        type: 'boolean',
+        description: 'clear only. true moves every root of every workspace on the active device into each workspace\'s own trash. Do not combine with workspace.'
+      }
+    },
+    required: ['action']
+  };
+}
+
+function todoObjectSchema(properties) {
+  return { type: 'object', additionalProperties: false, properties, required: Object.keys(properties) };
+}
+
+function todoNullableStringSchema() {
+  return { oneOf: [{ type: 'string' }, { type: 'null' }] };
+}
+
+function todoOutputSchema() {
+  const string = () => ({ type: 'string' });
+  const integer = () => ({ type: 'integer' });
+  const boolean = () => ({ type: 'boolean' });
+  const prio = () => ({ type: 'string', enum: TODO_PRIO_NAMES.slice() });
+  const workspaceRef = () => todoObjectSchema({ id: string(), name: string() });
+  const workspaceCount = () => todoObjectSchema({
+    id: string(), name: string(), taskCount: integer(), trashCount: integer()
+  });
+  const listWorkspace = () => todoObjectSchema({
+    id: string(), name: string(), active: boolean(), taskCount: integer(), trashCount: integer()
+  });
+  const listTask = () => todoObjectSchema({
+    id: string(), title: string(), done: boolean(), prio: prio(), depth: integer(), parentId: todoNullableStringSchema()
+  });
+  return {
+    oneOf: [
+      todoObjectSchema({
+        action: { type: 'string', const: 'list' },
+        device: workspaceRef(),
+        workspaces: { type: 'array', items: listWorkspace() },
+        current: { oneOf: [workspaceCount(), { type: 'null' }] },
+        tasks: { type: 'array', items: listTask() },
+        totalTasks: integer(),
+        truncated: boolean()
+      }),
+      todoObjectSchema({
+        action: { type: 'string', const: 'add' },
+        id: string(),
+        workspaceId: string(),
+        workspaceName: string(),
+        parentId: todoNullableStringSchema(),
+        title: string()
+      }),
+      todoObjectSchema({
+        action: { type: 'string', const: 'update' },
+        id: string(),
+        workspaceId: string(),
+        workspaceName: string(),
+        title: string(),
+        done: boolean(),
+        open: boolean(),
+        prio: prio(),
+        parentId: todoNullableStringSchema(),
+        changed: {
+          type: 'array',
+          items: { type: 'string', enum: ['title', 'done', 'prio', 'open', 'parentId', 'workspace'] }
+        }
+      }),
+      todoObjectSchema({
+        action: { type: 'string', const: 'delete' },
+        id: string(),
+        workspaceId: string(),
+        workspaceName: string(),
+        deleted: integer()
+      }),
+      todoObjectSchema({
+        action: { type: 'string', const: 'clear' },
+        clearedWorkspaces: integer(),
+        clearedRoots: integer(),
+        clearedTasks: integer(),
+        workspaces: {
+          type: 'array',
+          items: todoObjectSchema({
+            id: string(), name: string(), clearedRoots: integer(), clearedTasks: integer()
+          })
+        }
+      }),
+      todoObjectSchema({
+        action: { type: 'string', const: 'switch_workspace' },
+        workspaceId: string(),
+        workspaceName: string()
+      })
+    ]
+  };
+}
+
+function todoValidateArgs(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('todo_manage arguments must be an object.');
+  }
+  const action = raw.action;
+  if (typeof action !== 'string' || !TODO_ACTIONS.includes(action)) {
+    throw new Error(`Unknown action ${JSON.stringify(action)}. Expected one of: ${TODO_ACTIONS.join(', ')}.`);
+  }
+  const allowed = TODO_ACTION_PARAMS[action];
+  const unsupported = Object.keys(raw).filter((key) => !allowed.includes(key));
+  if (unsupported.length) {
+    throw new Error(`Unsupported parameter(s) for action "${action}": ${unsupported.join(', ')}. Allowed: ${allowed.join(', ')}.`);
+  }
+
+  const args = { action };
+
+  if (raw.workspace !== undefined) {
+    if (typeof raw.workspace !== 'string') throw new Error('workspace must be a string (a workspace name or id).');
+    args.workspace = raw.workspace.trim();
+    if (!args.workspace) throw new Error('workspace must not be empty. Omit it to use the active workspace.');
+  }
+
+  if (raw.id !== undefined) {
+    if (typeof raw.id !== 'string') throw new Error('id must be a task id string.');
+    args.id = raw.id.trim();
+    if (!args.id) throw new Error('id must not be empty. Use list to get task ids.');
+  }
+
+  if (raw.title !== undefined) {
+    if (typeof raw.title !== 'string') throw new Error('title must be a string.');
+    const title = raw.title.trim();
+    if (!title) throw new Error('title must not be empty after trimming whitespace.');
+    if (title.length > TODO_TITLE_MAX) {
+      throw new Error(`title is too long (${title.length} characters after trimming); the limit is ${TODO_TITLE_MAX}.`);
+    }
+    args.title = title;
+  }
+
+  if (raw.parentId !== undefined) {
+    if (raw.parentId === null) args.parentId = null;
+    else if (typeof raw.parentId === 'string') {
+      args.parentId = raw.parentId.trim();
+      if (!args.parentId) throw new Error('parentId must be a non-empty task id or null.');
+    } else {
+      throw new Error('parentId must be a task id string or null.');
+    }
+  }
+
+  if (raw.prio !== undefined) {
+    if (typeof raw.prio !== 'string' || !TODO_PRIO_NAMES.includes(raw.prio)) {
+      throw new Error(`prio must be one of: ${TODO_PRIO_NAMES.join(', ')}.`);
+    }
+    args.prio = raw.prio;
+  }
+
+  for (const key of ['done', 'open', 'allWorkspaces']) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'boolean') throw new Error(`${key} must be a boolean.`);
+    if (raw[key] !== undefined) args[key] = raw[key];
+  }
+
+  if (action === 'add' && args.title === undefined) throw new Error('add requires title.');
+  if ((action === 'update' || action === 'delete') && args.id === undefined) {
+    throw new Error(`${action} requires id. Use list to find the task id.`);
+  }
+  if (action === 'update'
+    && args.title === undefined && args.parentId === undefined && args.prio === undefined
+    && args.done === undefined && args.open === undefined && args.workspace === undefined) {
+    throw new Error('update requires at least one field to change: title, done, prio, open, parentId, or workspace.');
+  }
+  if (action === 'switch_workspace' && args.workspace === undefined) {
+    throw new Error('switch_workspace requires workspace (a workspace name or id). Use list to see the workspaces.');
+  }
+  if (action === 'clear' && args.allWorkspaces === true && args.workspace !== undefined) {
+    throw new Error('clear with allWorkspaces: true cannot also take workspace; pass one or the other.');
+  }
+  return args;
+}
+
+function todoActiveDevice(state) {
+  const devices = state && Array.isArray(state.devices) ? state.devices : [];
+  return devices.find((d) => d && d.id === state.activeDeviceId) || devices[0] || null;
+}
+
+function todoResolveWorkspace(dev, query) {
+  const q = String(query == null ? '' : query).trim();
+  const projects = dev && Array.isArray(dev.projects) ? dev.projects : [];
+  const byId = projects.find((p) => p && p.id === q);
+  if (byId) return byId;
+  const lower = q.toLowerCase();
+  const matches = projects.filter((p) => p && String(p.name || '').trim().toLowerCase() === lower);
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    throw new Error(`Workspace "${q}" is ambiguous. Use one of these ids: ${matches.map((p) => p.id).join(', ')}.`);
+  }
+  const available = projects.length
+    ? projects.map((p) => `"${p.name}" (${p.id})`).join(', ')
+    : 'none';
+  throw new Error(`Workspace "${q}" was not found on the active device. Available workspaces: ${available}.`);
+}
+
+function todoFindTaskInProject(project, id) {
+  const roots = project && Array.isArray(project.roots) ? project.roots : [];
+  const stack = [];
+  for (let i = roots.length - 1; i >= 0; i--) stack.push({ node: roots[i], parent: null, siblings: roots, index: i });
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur.node || typeof cur.node !== 'object') continue;
+    if (cur.node.id === id) {
+      return { project, node: cur.node, parent: cur.parent, siblings: cur.siblings, index: cur.index };
+    }
+    const subs = Array.isArray(cur.node.subs) ? cur.node.subs : [];
+    for (let i = subs.length - 1; i >= 0; i--) {
+      stack.push({ node: subs[i], parent: cur.node, siblings: subs, index: i });
+    }
+  }
+  return null;
+}
+
+function todoFindTask(dev, id) {
+  for (const project of dev && Array.isArray(dev.projects) ? dev.projects : []) {
+    const hit = todoFindTaskInProject(project, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function todoIsDescendant(node, id) {
+  const stack = Array.isArray(node && node.subs) ? node.subs.slice() : [];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object') continue;
+    if (cur.id === id) return true;
+    if (Array.isArray(cur.subs)) for (const sub of cur.subs) stack.push(sub);
+  }
+  return false;
+}
+
+function todoCountNodes(root) {
+  let count = 0;
+  const stack = [root];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object') continue;
+    count += 1;
+    if (Array.isArray(cur.subs)) for (const sub of cur.subs) stack.push(sub);
+  }
+  return count;
+}
+
+function todoCountProject(project) {
+  let count = 0;
+  for (const root of project && Array.isArray(project.roots) ? project.roots : []) count += todoCountNodes(root);
+  return count;
+}
+
+function todoIdExists(state, id) {
+  for (const dev of state && Array.isArray(state.devices) ? state.devices : []) {
+    for (const project of dev && Array.isArray(dev.projects) ? dev.projects : []) {
+      if (todoFindTaskInProject(project, id)) return true;
+    }
+  }
+  return false;
+}
+
+function todoNewTaskId(state) {
+  let id = newId();
+  while (todoIdExists(state, id)) id = newId();
+  return id;
+}
+
+function todoPrioNameOf(value) {
+  return Number.isInteger(value) && TODO_PRIO_NAMES[value] ? TODO_PRIO_NAMES[value] : 'none';
+}
+
+function todoTaskLine(row) {
+  return `- [${row.done ? 'x' : ' '}] depth=${row.depth} prio=${row.prio} id=${row.id}`
+    + (row.parentId ? ` parent=${row.parentId}` : '')
+    + ` title=${JSON.stringify(row.title)}`;
+}
+
+function renderTodoListText(value) {
+  const active = value.workspaces.find((w) => w.active) || null;
+  const lines = [];
+  lines.push('Todo workspaces on device ' + JSON.stringify(value.device.name) + ' [' + value.device.id + ']'
+    + ' — active workspace: ' + (active ? JSON.stringify(active.name) + ' [' + active.id + ']' : 'none') + '.');
+  for (const w of value.workspaces) {
+    lines.push(`- ${w.active ? '*' : '-'} ${JSON.stringify(w.name)} [${w.id}] tasks=${w.taskCount} trash=${w.trashCount}${w.active ? ' (active)' : ''}`);
+  }
+  if (value.current) {
+    lines.push('Workspace shown: ' + JSON.stringify(value.current.name) + ' [' + value.current.id + '] — '
+      + value.current.taskCount + ' tasks, ' + value.current.trashCount + ' in trash'
+      + (active && active.id === value.current.id ? '' : ' (temporary view; active workspace not changed)') + '.');
+  } else {
+    lines.push('Workspace shown: none.');
+  }
+  lines.push(`Tasks (pre-order; depth=0 is root; showing ${value.tasks.length} of ${value.totalTasks}; truncated=${value.truncated}):`);
+  if (!value.tasks.length) {
+    lines.push(value.totalTasks > 0 ? '(no task fits the output budget)' : '(no tasks)');
+  }
+  for (const row of value.tasks) lines.push(todoTaskLine(row));
+  if (value.truncated) {
+    lines.push(`Truncated: showing only ${value.tasks.length} of ${value.totalTasks} tasks (limit: ${TODO_LIST_MAX_TASKS} tasks / ~${TODO_LIST_MAX_CHARS} characters). Use list with a workspace to inspect another workspace.`);
+  }
+  return lines.join('\n');
+}
+
+function renderTodoResult(args, value) {
+  const v = value || {};
+  switch (v.action) {
+    case 'list':
+      return [{ type: 'text', text: renderTodoListText(v) }];
+    case 'add':
+      return [{
+        type: 'text',
+        text: `Added todo task ${JSON.stringify(v.title)} (id: ${v.id}) in workspace ${JSON.stringify(v.workspaceName)} [${v.workspaceId}]`
+          + (v.parentId ? ` as the last subtask of ${v.parentId}` : ' at the root end') + '.'
+      }];
+    case 'update': {
+      const what = Array.isArray(v.changed) && v.changed.length
+        ? `Changed: ${v.changed.join(', ')}.`
+        : 'No values changed.';
+      return [{
+        type: 'text',
+        text: `Updated task ${v.id} in workspace ${JSON.stringify(v.workspaceName)} [${v.workspaceId}]. ${what} `
+          + `Current: title=${JSON.stringify(v.title)} done=${v.done} prio=${v.prio} open=${v.open} parentId=${v.parentId === null ? 'null' : v.parentId}.`
+      }];
+    }
+    case 'delete':
+      return [{
+        type: 'text',
+        text: `Deleted task ${v.id} and its subtree (${v.deleted} task${v.deleted === 1 ? '' : 's'} total) from workspace `
+          + `${JSON.stringify(v.workspaceName)} [${v.workspaceId}]; it is now in that workspace's trash and can be recovered from the Todo panel.`
+      }];
+    case 'clear': {
+      const lines = [`Cleared ${v.clearedRoots} root task(s) / ${v.clearedTasks} task(s) total from ${v.clearedWorkspaces} workspace(s) into their trash `
+        + '(existing trash kept; nothing was permanently deleted).'];
+      if (!v.clearedWorkspaces) lines.push('Nothing was cleared.');
+      for (const w of v.workspaces) {
+        lines.push(`- ${JSON.stringify(w.name)} [${w.id}]: clearedRoots=${w.clearedRoots} clearedTasks=${w.clearedTasks}`);
+      }
+      return [{ type: 'text', text: lines.join('\n') }];
+    }
+    case 'switch_workspace':
+      return [{
+        type: 'text',
+        text: `Switched the Todo panel to workspace ${JSON.stringify(v.workspaceName)} [${v.workspaceId}]. `
+          + 'Only the Todo panel tab changed; the DSH session cwd is unchanged.'
+      }];
+    default:
+      return [{ type: 'text', text: JSON.stringify(v) }];
+  }
+}
+
+function executeTodoList(state, dev, args) {
+  const projects = Array.isArray(dev.projects) ? dev.projects : [];
+  const workspaces = projects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    active: p.id === state.activeProjectId,
+    taskCount: todoCountProject(p),
+    trashCount: Array.isArray(p.trash) ? p.trash.length : 0
+  }));
+  let selected = null;
+  if (args.workspace !== undefined) selected = todoResolveWorkspace(dev, args.workspace);
+  else selected = projects.find((p) => p.id === state.activeProjectId) || null;
+
+  const totalTasks = selected ? todoCountProject(selected) : 0;
+  const current = selected ? {
+    id: selected.id,
+    name: selected.name,
+    taskCount: totalTasks,
+    trashCount: Array.isArray(selected.trash) ? selected.trash.length : 0
+  } : null;
+  const base = {
+    action: 'list',
+    device: { id: dev.id, name: dev.name },
+    workspaces,
+    current,
+    tasks: [],
+    totalTasks,
+    truncated: false
+  };
+
+  // Reserve header/footer so the rendered text stays within the declared
+  // bound. Task titles are included verbatim; we stop adding rows instead of
+  // cutting a task in half.
+  const baseLength = renderTodoListText(base).length;
+  const lineBudget = Math.max(0, TODO_LIST_MAX_CHARS - baseLength - 260);
+  const tasks = [];
+  if (selected && totalTasks > 0) {
+    let used = 0;
+    const roots = Array.isArray(selected.roots) ? selected.roots : [];
+    const stack = [];
+    for (let i = roots.length - 1; i >= 0; i--) stack.push({ node: roots[i], depth: 0, parentId: null });
+    while (stack.length) {
+      const item = stack.pop();
+      const node = item.node;
+      if (!node || typeof node !== 'object') continue;
+      const row = {
+        id: node.id,
+        title: typeof node.title === 'string' ? node.title : '',
+        done: node.done === true,
+        prio: todoPrioNameOf(node.prio),
+        depth: item.depth,
+        parentId: item.parentId
+      };
+      const lineLength = todoTaskLine(row).length + 1;
+      if (tasks.length >= TODO_LIST_MAX_TASKS || used + lineLength > lineBudget) break;
+      tasks.push(row);
+      used += lineLength;
+      const subs = Array.isArray(node.subs) ? node.subs : [];
+      for (let i = subs.length - 1; i >= 0; i--) stack.push({ node: subs[i], depth: item.depth + 1, parentId: node.id });
+    }
+  }
+  return { ...base, tasks, truncated: tasks.length < totalTasks };
+}
+
+function executeTodoAdd(store, state, dev, args) {
+  let parentHit = null;
+  let targetProject = null;
+  if (args.parentId !== undefined && args.parentId !== null) {
+    parentHit = todoFindTask(dev, args.parentId);
+    if (!parentHit) {
+      throw new Error(`Parent task "${args.parentId}" was not found on the active device. Use list to get valid task ids.`);
+    }
+    targetProject = parentHit.project;
+    if (args.workspace !== undefined) {
+      const ws = todoResolveWorkspace(dev, args.workspace);
+      if (ws.id !== targetProject.id) {
+        throw new Error(`Parent task "${args.parentId}" is in workspace "${targetProject.name}" (${targetProject.id}), not "${ws.name}" (${ws.id}). Omit workspace or pass the parent's workspace.`);
+      }
+    }
+  } else if (args.workspace !== undefined) {
+    targetProject = todoResolveWorkspace(dev, args.workspace);
+  } else {
+    const projects = Array.isArray(dev.projects) ? dev.projects : [];
+    targetProject = projects.find((p) => p.id === state.activeProjectId) || null;
+    if (!targetProject) {
+      throw new Error('There is no active todo workspace to add a task to. Create a workspace in the Todo panel first or pass workspace.');
+    }
+  }
+  if (!targetProject) throw new Error('The target todo workspace could not be resolved.');
+
+  const id = todoNewTaskId(state);
+  const title = args.title;
+  const next = structuredClone(state);
+  const nextDev = todoActiveDevice(next);
+  const nextProject = nextDev && (nextDev.projects || []).find((p) => p.id === targetProject.id);
+  if (!nextProject) throw new Error(`Workspace "${targetProject.name}" (${targetProject.id}) disappeared while adding a task.`);
+  const child = () => ({ id, title, done: false, open: true, prio: 0, subs: [], titleSource: 'user' });
+  let addedParentId = null;
+  if (parentHit) {
+    const nextParent = todoFindTaskInProject(nextProject, parentHit.node.id);
+    if (!nextParent) throw new Error(`Parent task "${parentHit.node.id}" disappeared while adding a task.`);
+    if (!Array.isArray(nextParent.node.subs)) nextParent.node.subs = [];
+    nextParent.node.subs.push(child());
+    addedParentId = nextParent.node.id;
+  } else {
+    if (!Array.isArray(nextProject.roots)) nextProject.roots = [];
+    nextProject.roots.push(child());
+  }
+  store.save(next);
+  return {
+    action: 'add',
+    id,
+    workspaceId: targetProject.id,
+    workspaceName: targetProject.name,
+    parentId: addedParentId,
+    title
+  };
+}
+
+function todoUpdateResult(hit, changed) {
+  return {
+    action: 'update',
+    id: hit.node.id,
+    workspaceId: hit.project.id,
+    workspaceName: hit.project.name,
+    title: typeof hit.node.title === 'string' ? hit.node.title : '',
+    done: hit.node.done === true,
+    open: hit.node.open !== false,
+    prio: todoPrioNameOf(hit.node.prio),
+    parentId: hit.parent ? hit.parent.id : null,
+    changed
+  };
+}
+
+function executeTodoUpdate(store, dev, args) {
+  const state = store.get();
+  const hit = todoFindTask(dev, args.id);
+  if (!hit) throw new Error(`Task "${args.id}" was not found on the active device. Use list to get valid task ids.`);
+
+  let targetProject = hit.project;
+  let movingWorkspace = false;
+  if (args.workspace !== undefined) {
+    const ws = todoResolveWorkspace(dev, args.workspace);
+    if (ws.id !== hit.project.id) {
+      targetProject = ws;
+      movingWorkspace = true;
+    }
+  }
+
+  let newParentId;
+  if (args.parentId !== undefined) {
+    if (args.parentId === null) {
+      newParentId = null;
+    } else {
+      if (args.parentId === hit.node.id) throw new Error(`Task "${hit.node.id}" cannot be its own parent.`);
+      if (todoIsDescendant(hit.node, args.parentId)) {
+        throw new Error(`Cannot move task "${hit.node.id}" under its own descendant "${args.parentId}": that would create a cycle.`);
+      }
+      const parentHit = todoFindTaskInProject(targetProject, args.parentId);
+      if (!parentHit) {
+        throw new Error(`Parent task "${args.parentId}" was not found`
+          + (movingWorkspace ? ` in workspace "${targetProject.name}" (${targetProject.id}).` : ' in the task\'s workspace.'));
+      }
+      newParentId = parentHit.node.id;
+    }
+  } else if (movingWorkspace) {
+    newParentId = null;
+  }
+
+  const oldParentId = hit.parent ? hit.parent.id : null;
+  const finalParentId = newParentId === undefined ? oldParentId : newParentId;
+  const reparent = newParentId !== undefined && (movingWorkspace || newParentId !== oldParentId);
+
+  const changed = [];
+  if (args.title !== undefined && (args.title !== hit.node.title || hit.node.titleSource !== 'user')) changed.push('title');
+  if (args.done !== undefined && args.done !== hit.node.done) changed.push('done');
+  if (args.prio !== undefined && TODO_PRIO_TO_VALUE[args.prio] !== hit.node.prio) changed.push('prio');
+  if (args.open !== undefined && args.open !== hit.node.open) changed.push('open');
+  if (reparent && finalParentId !== oldParentId) changed.push('parentId');
+  if (movingWorkspace) changed.push('workspace');
+
+  if (!changed.length) return todoUpdateResult(hit, []);
+
+  const next = structuredClone(state);
+  const nextDev = todoActiveDevice(next);
+  const nextHit = nextDev ? todoFindTask(nextDev, args.id) : null;
+  if (!nextHit) throw new Error(`Task "${args.id}" disappeared while updating the todo state.`);
+  const nextNode = nextHit.node;
+  if (args.title !== undefined) {
+    nextNode.title = args.title;
+    nextNode.titleSource = 'user';
+  }
+  if (args.done !== undefined) nextNode.done = args.done;
+  if (args.prio !== undefined) nextNode.prio = TODO_PRIO_TO_VALUE[args.prio];
+  if (args.open !== undefined) nextNode.open = args.open;
+
+  if (reparent) {
+    const from = nextHit.siblings.indexOf(nextNode);
+    if (from >= 0) nextHit.siblings.splice(from, 1);
+    const destProject = nextHit.project.id === targetProject.id
+      ? nextHit.project
+      : (nextDev.projects || []).find((p) => p.id === targetProject.id);
+    if (!destProject) throw new Error(`Workspace "${targetProject.name}" (${targetProject.id}) disappeared while updating the task.`);
+    if (newParentId === null) {
+      if (!Array.isArray(destProject.roots)) destProject.roots = [];
+      destProject.roots.push(nextNode);
+    } else {
+      const destParent = todoFindTaskInProject(destProject, newParentId);
+      if (!destParent) throw new Error(`Parent task "${newParentId}" disappeared while updating the task.`);
+      if (!Array.isArray(destParent.node.subs)) destParent.node.subs = [];
+      destParent.node.subs.push(nextNode);
+    }
+  }
+
+  const saved = store.save(next);
+  const savedHit = todoFindTask(todoActiveDevice(saved), args.id);
+  if (!savedHit) throw new Error(`Task "${args.id}" is missing after saving the todo state.`);
+  return todoUpdateResult(savedHit, changed);
+}
+
+function executeTodoDelete(store, dev, args) {
+  const state = store.get();
+  const hit = todoFindTask(dev, args.id);
+  if (!hit) throw new Error(`Task "${args.id}" was not found on the active device. Use list to get valid task ids.`);
+  if (args.workspace !== undefined) {
+    const ws = todoResolveWorkspace(dev, args.workspace);
+    if (ws.id !== hit.project.id) {
+      throw new Error(`Task "${args.id}" is in workspace "${hit.project.name}" (${hit.project.id}), not "${ws.name}" (${ws.id}).`);
+    }
+  }
+  const deleted = todoCountNodes(hit.node);
+  const next = structuredClone(state);
+  const nextDev = todoActiveDevice(next);
+  const nextHit = nextDev ? todoFindTask(nextDev, args.id) : null;
+  if (!nextHit) throw new Error(`Task "${args.id}" disappeared while deleting it.`);
+  const removed = nextHit.siblings.splice(nextHit.index, 1)[0];
+  if (!removed) throw new Error(`Task "${args.id}" could not be removed.`);
+  if (!Array.isArray(nextHit.project.trash)) nextHit.project.trash = [];
+  nextHit.project.trash.push({
+    label: removed.title || '任务',
+    at: Date.now(),
+    parentId: nextHit.parent ? nextHit.parent.id : null,
+    index: nextHit.index,
+    node: removed
+  });
+  store.save(next);
+  return {
+    action: 'delete',
+    id: removed.id,
+    workspaceId: hit.project.id,
+    workspaceName: hit.project.name,
+    deleted
+  };
+}
+
+function executeTodoClear(store, state, dev, args) {
+  let projects;
+  if (args.allWorkspaces === true) {
+    projects = Array.isArray(dev.projects) ? dev.projects.slice() : [];
+  } else if (args.workspace !== undefined) {
+    projects = [todoResolveWorkspace(dev, args.workspace)];
+  } else {
+    const active = (dev.projects || []).find((p) => p.id === state.activeProjectId) || null;
+    if (!active) {
+      throw new Error('There is no active todo workspace to clear. Pass workspace or allWorkspaces: true.');
+    }
+    projects = [active];
+  }
+
+  const plans = [];
+  for (const p of projects) {
+    const roots = Array.isArray(p.roots) ? p.roots : [];
+    if (!roots.length) continue;
+    let clearedTasks = 0;
+    for (const root of roots) clearedTasks += todoCountNodes(root);
+    plans.push({ id: p.id, name: p.name, clearedRoots: roots.length, clearedTasks });
+  }
+  const clearedRoots = plans.reduce((sum, p) => sum + p.clearedRoots, 0);
+  const clearedTasks = plans.reduce((sum, p) => sum + p.clearedTasks, 0);
+  if (!plans.length) {
+    return { action: 'clear', clearedWorkspaces: 0, clearedRoots: 0, clearedTasks: 0, workspaces: [] };
+  }
+
+  const at = Date.now();
+  const next = structuredClone(state);
+  const nextDev = todoActiveDevice(next);
+  for (const plan of plans) {
+    const project = nextDev && (nextDev.projects || []).find((p) => p.id === plan.id);
+    if (!project) throw new Error(`Workspace "${plan.name}" (${plan.id}) disappeared while clearing.`);
+    const roots = Array.isArray(project.roots) ? project.roots : [];
+    if (!Array.isArray(project.trash)) project.trash = [];
+    roots.forEach((root, index) => {
+      project.trash.push({
+        label: root && root.title ? root.title : '任务',
+        at,
+        parentId: null,
+        index,
+        node: root
+      });
+    });
+    project.roots = [];
+  }
+  store.save(next);
+  return {
+    action: 'clear',
+    clearedWorkspaces: plans.length,
+    clearedRoots,
+    clearedTasks,
+    workspaces: plans
+  };
+}
+
+function executeTodoSwitchWorkspace(store, state, dev, args) {
+  const ws = todoResolveWorkspace(dev, args.workspace);
+  if (state.activeDeviceId !== dev.id || state.activeProjectId !== ws.id) {
+    const next = structuredClone(state);
+    next.activeDeviceId = dev.id;
+    next.activeProjectId = ws.id;
+    store.save(next);
+  }
+  return { action: 'switch_workspace', workspaceId: ws.id, workspaceName: ws.name };
+}
+
+function executeTodoAction(store, rawArgs) {
+  const args = todoValidateArgs(rawArgs);
+  const state = store.get();
+  const dev = todoActiveDevice(state);
+  if (!dev) throw new Error('No todo device is available in the stored todo state.');
+  switch (args.action) {
+    case 'list': return executeTodoList(state, dev, args);
+    case 'add': return executeTodoAdd(store, state, dev, args);
+    case 'update': return executeTodoUpdate(store, dev, args);
+    case 'delete': return executeTodoDelete(store, dev, args);
+    case 'clear': return executeTodoClear(store, state, dev, args);
+    case 'switch_workspace': return executeTodoSwitchWorkspace(store, state, dev, args);
+    default: throw new Error(`Unknown action ${JSON.stringify(args.action)}.`);
+  }
+}
+
+function createTodoTool(store) {
+  return {
+    name: TODO_TOOL_NAME,
+    description: TODO_TOOL_DESCRIPTION,
+    parameters: todoParametersSchema(),
+    output: {
+      schema: todoOutputSchema(),
+      render: renderTodoResult
+    },
+    presentCall(args) {
+      return { card: 'generic', title: 'Manage DSH todo list', kind: 'other', rawInput: args };
+    },
+    async execute(args) {
+      return executeTodoAction(store, args);
     }
   };
 }
@@ -893,6 +1720,18 @@ export function apply(ctx, config = {}) {
   };
   if (typeof ctx.effect === 'function') ctx.effect(register, 'dsh-todo: web routes');
   else register();
+
+  // Native Agent tool (DSH `tools` service). Registered right after the HTTP
+  // route so a tools problem can never take the route down with it. `tools`
+  // is declared in inject; the guard keeps test contexts without a tools
+  // service working and lets Cordis re-register when the service is replaced.
+  const registerAgentTool = () => {
+    const tools = ctx.tools ?? (typeof ctx.get === 'function' ? ctx.get('tools') : undefined);
+    if (!tools || typeof tools.register !== 'function') return undefined;
+    return tools.register(createTodoTool(store));
+  };
+  if (typeof ctx.effect === 'function') ctx.effect(registerAgentTool, 'dsh-todo: agent tool');
+  else registerAgentTool();
 
   const workspaceIdForCwd = (cwd) => {
     if (!cwd) return '';
@@ -1116,15 +1955,19 @@ export function apply(ctx, config = {}) {
       if (dev && Array.isArray(dev.projects)) {
         let proj = dev.projects.find((p) => p && p.dshCwd === cwd);
         const workspaceId = workspaceIdForCwd(cwd);
+        const officialTitle = dshWorkspaceTitleFor(listWorkspaces(ctx), workspaceId, cwd);
         if (!proj) {
           proj = {
             id: newProjectId(),
-            name: cwd.split('/').filter(Boolean).pop() || '会话工作区',
+            name: officialTitle || cwd.split('/').filter(Boolean).pop() || '会话工作区',
             dshCwd: cwd, ...(workspaceId ? { dshWorkspaceId: workspaceId } : {}), roots: [], trash: []
           };
           dev.projects.push(proj);
         } else if (workspaceId && proj.dshWorkspaceId !== workspaceId) {
           proj.dshWorkspaceId = workspaceId;
+          changed = true;
+        } else if (officialTitle && proj.name !== officialTitle) {
+          proj.name = officialTitle;
           changed = true;
         }
         if (state.activeProjectId !== proj.id) { state.activeProjectId = proj.id; changed = true; }
@@ -1144,8 +1987,9 @@ export function apply(ctx, config = {}) {
 
   // Workspace sync: mirror the DSH workspaces that currently exist into the
   // local device as real tabs. Runs on every boot and after DSH workspace
-  // deletions: linked todo projects whose DSH workspace is gone are removed
-  // together with their tasks and trash; newly added ones appear as tabs.
+  // creates / renames / deletions: linked todo projects whose DSH workspace is
+  // gone are removed together with their tasks and trash, newly added ones
+  // appear as tabs, and existing tabs follow the authoritative DSH title.
   const syncWorkspaces = () => {
     try {
       const workspaces = listWorkspaces(ctx);
@@ -1159,12 +2003,14 @@ export function apply(ctx, config = {}) {
       }
     } catch { /* best-effort sync */ }
   };
-  // DSH workspace registrations are durable `workspace` domain records. A
-  // deletion emits `domain/changed` after the registry cache is updated, so
-  // mirroring the new snapshot removes the todo workspace at the same time.
+  // DSH workspace registrations are durable `workspace` domain records. Every
+  // create / rename (`put`) and deletion emits `domain/changed` after the
+  // registry cache is updated, so mirroring the new snapshot keeps todo tabs
+  // and their titles in sync with DSH.
   ctx.on('domain/changed', (change) => {
     try {
-      if (!change || change.domain !== 'workspace' || change.table !== 'workspaces' || change.operation !== 'deleted') return;
+      if (!change || change.domain !== 'workspace' || change.table !== 'workspaces') return;
+      if (change.operation !== 'deleted' && change.operation !== 'put') return;
       syncWorkspaces();
     } catch { /* observation only: never break the workspace store */ }
   });

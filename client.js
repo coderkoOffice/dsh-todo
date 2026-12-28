@@ -21,6 +21,12 @@ window.__ModuleLoader__.load({
     const UITooltip = __ui.Tooltip || null;
     const UIFlatListIcon = __ui.IconFlatListOutlineRegular || null;
     const UIModal = __ui.Modal || null;
+    // Official atoms for the workspace-island hover card rows.
+    const UICheckbox = __ui.Checkbox || null;
+    const UIStateDot = __ui.StateDot || null;
+    // Same glyph DSH's right-sidebar ExpandButton / PanelChrome use
+    // (mirrored panel-left-outline, regular weight).
+    const UIPanelLeftOutlineRegular = __ui.IconPanelLeftOutlineRegular || null;
 
     // "添加电脑" is not implemented yet. Confirm with the user inside the
     // component through DSH's official Modal; the local markup is only a
@@ -216,8 +222,26 @@ window.__ModuleLoader__.load({
       settings: '待办设置', settingsDesc: '这些设置只作用于待办，不会改动 DSH 的全局设置。',
       settingsAppearance: '外观', settingsAppearanceDesc: '选择待办界面的明暗外观；右上角的皮肤按钮仍可直接循环切换。',
       settingsAutoLinkDesc: '开启后，在 DSH 对话里发送消息会自动创建并更新待办任务。',
+      settingsVersion: '版本与更新', updateDotLabel: '待办有新版本',
       settingsDone: '完成',
-      skinSwitchName: '{label}，点击切换到{mode}'};
+      wsIconTitle: '自定义工作区图标', wsIconDesc: '上传一张图片作为这个工作区在顶栏灵动岛上的图标；未上传时显示工作区名首字母。',
+      wsIconUpload: '上传图标', wsIconReplace: '更换图标', wsIconRemove: '移除图标', wsIconDone: '完成',
+      wsIconDefault: '当前使用首字母', wsIconCustom: '当前使用自定义图标',
+      wsIconHint: '支持 PNG、JPG、WebP、SVG；会自动缩成 64×64 的小图标，保存在本地。',
+      wsIconTooLarge: '图片不能超过 4 MB', wsIconBadType: '只支持 PNG、JPG、WebP、SVG 图片', wsIconBadFile: '无法读取这张图片',
+      wsIconUpdated: '已更新「{name}」的图标', wsIconRemoved: '已移除工作区图标，改用首字母',
+      skinSwitchName: '{label}，点击切换到{mode}',
+      hoverIslandLabel: '{name} {count} 个上岛任务，悬停查看列表',
+      hoverCardLabel: '工作区上岛任务',
+      hoverIslandCount: '上岛 {active} / {total}',
+      hoverScopeHint: '仅上岛任务（含 DSH 状态）',
+      hoverActionHint: '点标题开对话 · 勾选完成',
+      hoverEmpty: '该工作区上岛任务已全部勾选完成',
+      hoverJustDone: '本次已勾选完成（{count}）',
+      hoverCoexistHint: '跟随鼠标定位，超出页面贴边；移入后停住方便点击，鼠标移开自动收起。',
+      hoverMarkDoneTask: '标记完成：{title}',
+      hoverUncheckTask: '取消完成：{title}',
+      hoverTitleHint: '点击打开任务对话'};
     const en = {
       title: 'Todo',
       heading: 'Todo list',
@@ -380,8 +404,26 @@ window.__ModuleLoader__.load({
       settings: 'Todo settings', settingsDesc: 'These settings only affect Todo and never change DSH global settings.',
       settingsAppearance: 'Appearance', settingsAppearanceDesc: 'Choose the light or dark appearance for Todo; the skin button in the header still cycles directly.',
       settingsAutoLinkDesc: 'When on, sending a message in a DSH conversation automatically creates and updates todo tasks.',
+      settingsVersion: 'Version & updates', updateDotLabel: 'Todo update available',
       settingsDone: 'Done',
-      skinSwitchName: '{label} · Click to switch to {mode}'};
+      wsIconTitle: 'Custom workspace icon', wsIconDesc: 'Upload an image to use as this workspace\'s icon in the top-bar island. Without one, the workspace\'s first letter is used.',
+      wsIconUpload: 'Upload icon', wsIconReplace: 'Change icon', wsIconRemove: 'Remove icon', wsIconDone: 'Done',
+      wsIconDefault: 'Using the first letter', wsIconCustom: 'Using a custom icon',
+      wsIconHint: 'PNG, JPG, WebP or SVG; resized to a 64×64 icon and stored locally.',
+      wsIconTooLarge: 'The image must be 4 MB or smaller', wsIconBadType: 'Only PNG, JPG, WebP and SVG images are supported', wsIconBadFile: 'Couldn\'t read this image',
+      wsIconUpdated: 'Updated the icon for “{name}”', wsIconRemoved: 'Workspace icon removed — using the first letter',
+      skinSwitchName: '{label} · Click to switch to {mode}',
+      hoverIslandLabel: '{name} · {count} on-island tasks, hover to view',
+      hoverCardLabel: 'Workspace on-island tasks',
+      hoverIslandCount: 'On island {active} / {total}',
+      hoverScopeHint: 'On-island tasks only (with DSH status)',
+      hoverActionHint: 'Title opens chat · checkbox to complete',
+      hoverEmpty: 'All on-island tasks in this workspace are done',
+      hoverJustDone: 'Completed this session ({count})',
+      hoverCoexistHint: 'Follows the cursor and clamps to the viewport edge; stops when hovered so you can click. Move away to dismiss.',
+      hoverMarkDoneTask: 'Mark done: {title}',
+      hoverUncheckTask: 'Mark not done: {title}',
+      hoverTitleHint: 'Click to open task conversation'};
 
     // -------------------------------------------------------------- pure helpers
     function clone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -702,11 +744,34 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // A workspace icon is a small raster data URL stored on the project
+    // (`project.icon`). The host validates the same shape again before it is
+    // written to state.json; an absent/invalid icon falls back to the initial.
+    const WORKSPACE_ICON_MAX_CHARS = 96 * 1024;
+    const WORKSPACE_ICON_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+    function sanitizeWorkspaceIcon(value) {
+      return typeof value === 'string' && value.length > 0 && value.length <= WORKSPACE_ICON_MAX_CHARS
+        && WORKSPACE_ICON_DATA_URL.test(value) ? value : '';
+    }
+
+    /** First character of the workspace title, uppercased for Latin initials. */
+    function workspaceIconLetter(name) {
+      const text = String(name == null ? '' : name).trim();
+      if (!text) return '?';
+      let first = '';
+      try { first = Array.from(text)[0] || ''; } catch { first = text.charAt(0); }
+      return first ? first.toUpperCase() : '?';
+    }
+
     /**
-     * Top-bar island summary: one `{ name, count }` per workspace that has at
-     * least one task with a DSH status (进行中 / 未读 / 待授权 / 待回答 / 错误).
-     * A task with multiple flags counts once in its workspace; workspaces with
-     * no status are omitted. Rendered as `工作1区 3 | 工作2区 5`.
+     * Top-bar island summary: one `{ key, name, count, icon }` per workspace
+     * that has at least one unfinished root task with a DSH status (进行中 /
+     * 未读 / 待授权 / 待回答 / 错误). A task with multiple flags counts once in
+     * its workspace; checking a root done removes it from the count (and a
+     * workspace leaves the island at 0). Workspaces with no status are omitted.
+     * `key` (device + project ids) is the stable handle for the 3-second
+     * title-hold timer, independent of a renamed workspace.
      */
     function islandSummaryOf(st, t) {
       const workspaces = [];
@@ -718,15 +783,194 @@ window.__ModuleLoader__.load({
             const sid = root && root.sessionId;
             if (!sid || wsSeen.has(sid)) continue;
             wsSeen.add(sid);
+            if (root.done) continue;
             if (dshStatus.snap[sid]) count += 1;
           }
           if (count) {
-            const name = workspaceDisplayTitle(proj.name, t);
-            if (name) workspaces.push({ name, count });
+            const name = workspaceTitleOf(proj, t);
+            if (name) workspaces.push({
+              key: String(dev.id == null ? '' : dev.id) + '/' + String(proj.id == null ? '' : proj.id),
+              name, count, icon: sanitizeWorkspaceIcon(proj.icon)
+            });
           }
         }
       }
       return { workspaces };
+    }
+
+    /**
+     * On-island roots of one workspace (`key = deviceId/projectId`): the exact
+     * set `islandSummaryOf` counts — root tasks with `sessionId` present in
+     * `dshStatus.snap`, deduped by `sessionId`, excluding `done` roots.
+     * Ordinary tasks (no linked DSH status) are never included.
+     */
+    function islandTasksOf(st, key) {
+      const out = [];
+      if (!st || !key) return out;
+      const seen = new Set();
+      for (const dev of st.devices || []) {
+        for (const proj of dev.projects || []) {
+          const k = String(dev.id == null ? '' : dev.id) + '/' + String(proj.id == null ? '' : proj.id);
+          if (k !== key) continue;
+          for (const root of proj.roots || []) {
+            const sid = root && root.sessionId;
+            if (!sid || seen.has(sid)) continue;
+            seen.add(sid);
+            if (!dshStatus.snap[sid]) continue;
+            if (!root.done) out.push(root);
+          }
+          return out;
+        }
+      }
+      return out;
+    }
+
+    /**
+     * Hover-card rows for one workspace: active on-island roots plus on-island
+     * roots checked off during this session (`justDone` = Set of root ids).
+     * Previously completed tasks not in `justDone` stay hidden.
+     */
+    function onIslandTaskRowsOf(st, key, justDone) {
+      const active = [];
+      const done = [];
+      if (!st || !key) return { active, done };
+      const seen = new Set();
+      for (const dev of st.devices || []) {
+        for (const proj of dev.projects || []) {
+          const k = String(dev.id == null ? '' : dev.id) + '/' + String(proj.id == null ? '' : proj.id);
+          if (k !== key) continue;
+          for (const root of proj.roots || []) {
+            const sid = root && root.sessionId;
+            if (!sid || seen.has(sid)) continue;
+            seen.add(sid);
+            if (!dshStatus.snap[sid]) continue;
+            if (root.done) {
+              const wasJustDone = justDone && (typeof justDone.has === 'function'
+                ? justDone.has(root.id) : justDone[root.id]);
+              if (wasJustDone) done.push(root);
+            } else active.push(root);
+          }
+          return { active, done };
+        }
+      }
+      return { active, done };
+    }
+
+    /**
+     * Follow the pointer with the 330px hover card: 24px to the right of the
+     * cursor so a short downward move enters the card; flip above the cursor
+     * when there is no room below, and clamp to the viewport's edges otherwise.
+     * Pure: no DOM.
+     */
+    function islandHoverPlacementOf(pointer, viewport, cardWidth = 330, cardHeight = 420) {
+      const margin = 8;
+      const gap = 8;
+      const pointerInset = 24;
+      const vw = viewport && viewport.width > 0 ? viewport.width : 0;
+      const vh = viewport && viewport.height > 0 ? viewport.height : 0;
+      const w = cardWidth > 0 ? cardWidth : 330;
+      const h = cardHeight > 0 ? Math.min(420, cardHeight) : 420;
+      const px = pointer && Number.isFinite(pointer.x) ? pointer.x : margin;
+      const py = pointer && Number.isFinite(pointer.y) ? pointer.y : margin;
+      const maxLeft = vw > 0 ? Math.max(margin, vw - w - margin) : Infinity;
+      const left = Math.max(margin, Math.min(px - pointerInset, maxLeft));
+      const maxTop = vh > 0 ? Math.max(margin, vh - h - margin) : Infinity;
+      const below = py + gap;
+      const above = py - gap - h;
+      let top;
+      if (vh > 0 && below + h + margin <= vh) top = below;
+      else if (vh > 0 && above >= margin) top = above;
+      else top = Math.max(margin, Math.min(below, maxTop));
+      return { left: Math.round(left), top: Math.round(top), width: w, height: h };
+    }
+
+    /**
+     * Island title hold model. Each workspace that just came onto the island
+     * (count grew from 0/absent to N) shows its title for 3 seconds, then only
+     * icon + count. Every later count increase for that workspace restarts its
+     * own 3-second hold; a decrease while it is still on the island does not.
+     * A workspace that leaves the island (count 0) loses its state, so its next
+     * appearance starts a fresh hold.
+     */
+    const ISLAND_TITLE_HOLD_MS = 3000;
+
+    /** Pure transition: previous `{ counts, until }` + island parts → next state. */
+    function advanceIslandTitles(prev, parts, now, holdMs) {
+      const prevCounts = (prev && prev.counts) || {};
+      const prevUntil = (prev && prev.until) || {};
+      const hold = holdMs == null ? ISLAND_TITLE_HOLD_MS : holdMs;
+      const counts = {};
+      const until = {};
+      const seen = new Set();
+      (parts || []).forEach((part) => {
+        const key = part && part.key;
+        const count = Number(part && part.count) || 0;
+        if (!key || count <= 0 || seen.has(key)) return;
+        seen.add(key);
+        counts[key] = count;
+        if (count > (Number(prevCounts[key]) || 0)) until[key] = now + hold;
+        else if (Number(prevUntil[key]) > now) until[key] = prevUntil[key];
+      });
+      return { counts, until };
+    }
+
+    function sameIslandTitles(a, b) {
+      const ak = Object.keys(a.counts);
+      if (ak.length !== Object.keys(b.counts).length) return false;
+      for (const key of ak) {
+        if (a.counts[key] !== b.counts[key] || (a.until[key] || 0) !== (b.until[key] || 0)) return false;
+      }
+      return true;
+    }
+
+    // Module-level so the blank-hero portal and the active-session header
+    // share one clock: remounting the same button must not replay the title.
+    let islandTitles = { counts: {}, until: {} };
+    const islandTitleListeners = new Set();
+    let islandTitleTimer = null;
+
+    function getIslandTitles() { return islandTitles; }
+    function subscribeIslandTitles(fn) { islandTitleListeners.add(fn); return () => { islandTitleListeners.delete(fn); }; }
+    function emitIslandTitles() {
+      islandTitleListeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+    }
+
+    function scheduleIslandTitleExpiry() {
+      if (islandTitleTimer !== null) { clearTimeout(islandTitleTimer); islandTitleTimer = null; }
+      const now = Date.now();
+      let soonest = 0;
+      for (const key of Object.keys(islandTitles.until)) {
+        const at = islandTitles.until[key];
+        if (at > now && (!soonest || at < soonest)) soonest = at;
+      }
+      if (!soonest) return;
+      islandTitleTimer = setTimeout(() => {
+        islandTitleTimer = null;
+        const current = Date.now();
+        const until = {};
+        let changed = false;
+        for (const key of Object.keys(islandTitles.until)) {
+          if (islandTitles.until[key] > current) until[key] = islandTitles.until[key];
+          else changed = true;
+        }
+        if (changed) {
+          islandTitles = { counts: islandTitles.counts, until };
+          emitIslandTitles();
+        }
+        scheduleIslandTitleExpiry();
+      }, Math.max(0, soonest - now) + 20);
+    }
+
+    /** Record current island counts; call from the header button effect. */
+    function syncIslandTitles(parts, now) {
+      const at = now == null ? Date.now() : now;
+      const next = advanceIslandTitles(islandTitles, parts, at, ISLAND_TITLE_HOLD_MS);
+      if (!sameIslandTitles(islandTitles, next)) {
+        islandTitles = next;
+        emitIslandTitles();
+      }
+      scheduleIslandTitleExpiry();
+      return next;
     }
 
     /**
@@ -983,7 +1227,7 @@ body.dsh-todo-dragging{cursor:grabbing;user-select:none}
 .dsh-todo-embed .dsh-todo-add .dsh-todo-btn{display:none}
 .dsh-todo-embed .dsh-todo-row{gap:4px;padding:4px 4px}
 .dsh-todo-embed .dsh-todo-kids{margin-left:12px;padding-left:8px}
-.dsh-todo-embed .dsh-todo-title{font-size:12px}
+.dsh-todo-embed .dsh-todo-title{font-size:14px}
 .dsh-todo-embed .dsh-todo-sum-text .dsh-todo-l1{font-size:12px}
 .dsh-todo-embed .dsh-todo-sum-text .dsh-todo-l2{font-size:11px}
 .dsh-todo-sec{margin-top:6px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:4px}
@@ -1038,7 +1282,7 @@ body.dsh-todo-dragging{cursor:grabbing;user-select:none}
 .dsh-todo-mask{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;padding:16px}
 .dsh-todo-dialog{width:min(520px,100%);max-height:min(640px,calc(100vh - 32px));display:flex;flex-direction:column;gap:8px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.25);padding:12px;font-size:13px;overflow:hidden}
 .dsh-todo-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
-.dsh-todo-dialog-title{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-todo-dialog-title{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-msgs{flex:1;min-height:80px;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px}
 .dsh-todo-msg{max-width:86%;padding:6px 9px;border-radius:10px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .dsh-todo-msg.is-user{align-self:flex-end;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-label-primary)}
@@ -1048,7 +1292,7 @@ body.dsh-todo-dragging{cursor:grabbing;user-select:none}
 .dsh-todo-conv-subs{border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px;display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto}
 .dsh-todo-conv-substitle{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
 .dsh-todo-conv-sub{display:flex;align-items:center;gap:6px;font-size:12px}
-.dsh-todo-remind-task{font-size:13px;font-weight:600}
+.dsh-todo-remind-task{font-size:14px;font-weight:600}
 .dsh-todo-remind-quick{display:flex;flex-wrap:wrap;gap:6px}
 .dsh-todo-remind-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dsh-todo-remind-repeats{display:inline-flex;gap:4px;flex-wrap:wrap}
@@ -1100,11 +1344,12 @@ ${MULTILINE_CSS}
     box-shadow:var(--shadow-float-card);
     padding:13px 14px;flex:none;}
 .dsh-todo-proto .fc-head{display:flex;align-items:center;gap:1px}
-.dsh-todo-proto .fc-head-actions{display:flex;align-items:center;gap:2px;flex:none;margin-left:auto}
+.dsh-todo-proto .fc-head-actions{display:flex;align-items:center;gap:0;flex:none;margin-left:auto}
 .dsh-todo-proto .fc-head-actions .expand{width:24px;height:24px}
 .dsh-todo-proto .fc-head-wrap{flex:0 1 auto;min-width:0}
 .dsh-todo-proto .fc-head .sp{flex:1}
-.dsh-todo-proto .fc-head .expand{width:26px;height:26px;display:grid;place-items:center;border:0;background:transparent;border-radius:7px;color:var(--fg-secondary);font-size:14px}
+.dsh-todo-proto .fc-head .expand{width:24px;height:24px;display:grid;place-items:center;border:0;background:transparent;border-radius:7px;color:var(--fg-secondary);font-size:14px}
+.dsh-todo-proto .fc-head .skin-switch-btn{width:24px;height:24px}
 .dsh-todo-proto .fc-head .expand:hover{background:var(--bg-hover);color:var(--accent)}
 .dsh-todo-proto .fc-head .expand svg{width:15px;height:15px}
 .dsh-todo-proto .fc-head-wrap{position:relative;min-width:0}
@@ -1149,7 +1394,7 @@ ${MULTILINE_CSS}
     border-radius:8px;padding:8px 6px;cursor:pointer;transition:background .15s;}
 .dsh-todo-proto .ft-ghead .caret{width:11px;height:11px;color:var(--fg-caption);flex:none;transition:transform .2s}
 .dsh-todo-proto .ft-group.open .ft-ghead .caret{transform:rotate(90deg)}
-.dsh-todo-proto .ft-ghead .gt{font-size:11.5px;flex:1;min-width:0;line-height:1.35;transition:font-weight .15s}
+.dsh-todo-proto .ft-ghead .gt{font-size:14px;flex:1;min-width:0;line-height:1.35;transition:font-weight .15s}
 .dsh-todo-proto .ft-ghead .gcount{font-size:10px;color:var(--fg-caption);flex:none;font-variant-numeric:tabular-nums}
 .dsh-todo-proto .ft-subs{display:none;padding:2px 6px 8px 26px}
 .dsh-todo-proto .ft-group.open .ft-subs{display:block}
@@ -1160,7 +1405,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-sub .tick svg{width:10px;height:10px;opacity:0;transform:scale(.6);transition:all .15s}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .tick{background:var(--check-done-bg);border-color:var(--check-done-bg)}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .tick svg{opacity:1;transform:scale(1)}
-.dsh-todo-proto .ft-sub .st{flex:1;min-width:0;font-size:11px;color:var(--fg);line-height:1.45;transition:color .15s}
+.dsh-todo-proto .ft-sub .st{flex:1;min-width:0;font-size:14px;color:var(--fg);line-height:1.45;transition:color .15s}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .st{color:var(--fg-caption)}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .st{color:var(--fg-caption)}
 .dsh-todo-proto .ft-sub.p3:not(.done) > .ft-subrow .tick{border-color:var(--danger)}
@@ -1168,19 +1413,22 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-sub.p1:not(.done) > .ft-subrow .tick{border-color:var(--accent)}
 .dsh-todo-proto .ft-bgroup + .ft-bgroup{margin-top:3px}
 .dsh-todo-proto .ft-bhead{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;background:transparent;border-radius:6px;padding:4px 2px;cursor:pointer}
-.dsh-todo-proto .ft-bhead, .dsh-todo-proto .ft-ghead{background-image:linear-gradient(to right,
-      color-mix(in srgb,var(--accent) 12%,var(--mix-base)) 0 var(--p,0%),
-      color-mix(in srgb,var(--bg-active) 45%,var(--mix-base)) var(--p,0%));
-    background-repeat:no-repeat;transition:background-image .35s ease;}
+.dsh-todo-proto .ft-bhead, .dsh-todo-proto .ft-ghead{background-image:
+      linear-gradient(color-mix(in srgb,var(--accent) 12%,var(--mix-base)),color-mix(in srgb,var(--accent) 12%,var(--mix-base))),
+      linear-gradient(color-mix(in srgb,var(--bg-active) 45%,var(--mix-base)),color-mix(in srgb,var(--bg-active) 45%,var(--mix-base)));
+    background-repeat:no-repeat;background-position:left top;background-size:var(--p,0%) 100%,100% 100%;
+    /* Chromium does not interpolate linear-gradients: grow the completed layer's
+       background-size instead (same look: accent 0..p, pending fill p..100%). */
+    transition:background-size var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1)),background-color .15s ease;}
 .dsh-todo-proto .ft-bhead .caret{width:10px;height:10px;color:var(--fg-caption);flex:none;transition:transform .2s}
 .dsh-todo-proto .ft-bgroup.open .ft-bhead .caret{transform:rotate(90deg)}
-.dsh-todo-proto .ft-bhead .bn{font-size:10.5px;font-weight:600;color:var(--fg-secondary);flex:1;min-width:0;line-height:1.35}
+.dsh-todo-proto .ft-bhead .bn{font-size:14px;font-weight:600;color:var(--fg-secondary);flex:1;min-width:0;line-height:1.35}
 .dsh-todo-proto .ft-bhead .bc{font-size:9.5px;color:var(--fg-caption);font-variant-numeric:tabular-nums}
 .dsh-todo-proto .ft-bsubs{display:none;padding-left:17px}
 .dsh-todo-proto .ft-subkids{padding-left:22px;margin:2px 0 0}
 .dsh-todo-proto .ft-bgroup.open .ft-bsubs{display:block}
 .dsh-todo-proto .ft-bsubs .ft-subrow{padding:4px 2px}
-.dsh-todo-proto .ft-bsubs .ft-sub .st, .dsh-todo-proto .ft-bsubs .ft-ghead .gt{font-size:10.5px}
+.dsh-todo-proto .ft-bsubs .ft-sub .st, .dsh-todo-proto .ft-bsubs .ft-ghead .gt{font-size:14px}
 .dsh-todo-proto .undo-wrap{display:flex;align-items:stretch;gap:6px;margin-top:8px}
 .dsh-todo-proto .undo-wrap.hidden{display:none}
 .dsh-todo-proto .undo-bar{position:relative;overflow:hidden;flex:1;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);padding:8px 9px}
@@ -1198,7 +1446,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-active-head{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;background:transparent;border-radius:6px;padding:4px 2px;cursor:pointer;color:var(--fg-secondary);font-family:inherit}
 .dsh-todo-proto .ft-active-head:hover{background:var(--bg-hover)}
 .dsh-todo-proto .ft-active-ico{width:14px;height:14px;color:var(--fg-caption);flex:none;display:block}
-.dsh-todo-proto .ft-active-ttl{font-size:11px;font-weight:600}
+.dsh-todo-proto .ft-active-ttl{font-size:13px;font-weight:700}
 .dsh-todo-proto .ft-active-count{font-size:10px;color:var(--fg-caption);font-variant-numeric:tabular-nums}
 .dsh-todo-proto .ft-active-head .sp{flex:1}
 .dsh-todo-proto .ft-active-tools{display:inline-grid;align-items:center;justify-items:end;flex:none}
@@ -1212,12 +1460,12 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-done-head{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;background:transparent;border-radius:6px;padding:4px 2px;cursor:pointer;color:var(--fg-secondary);font-family:inherit}
 .dsh-todo-proto .ft-done-head:hover{background:var(--bg-hover)}
 .dsh-todo-proto .ft-done-ico{width:14px;height:14px;color:var(--fg-caption);flex:none;display:block}
-.dsh-todo-proto .ft-done-ttl{font-size:11px;font-weight:600}
+.dsh-todo-proto .ft-done-ttl{font-size:13px;font-weight:700}
 .dsh-todo-proto .ft-done-count{font-size:10px;color:var(--fg-caption);font-variant-numeric:tabular-nums}
 .dsh-todo-proto .ft-done-head .sp{flex:1}
 .dsh-todo-proto .ft-done-list{display:none;padding:2px 6px 4px 24px}
 .dsh-todo-proto .ft-done.open .ft-done-list{display:block}
-.dsh-todo-proto .ft-done-item{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:11px}
+.dsh-todo-proto .ft-done-item{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:14px}
 .dsh-todo-proto .ft-done-label{flex:1;min-width:0;color:var(--fg-caption);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-proto .ft-done-empty{font-size:10.5px;color:var(--fg-caption);padding:4px 0}
 .dsh-todo-proto .pt-check{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border-strong);flex:none;display:grid;place-items:center;color:var(--on-accent);background:var(--bg);transition:all .15s;cursor:pointer}
@@ -1236,7 +1484,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-trash-head{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;background:transparent;border-radius:6px;padding:4px 2px;cursor:pointer;color:var(--fg-secondary);font-family:inherit}
 .dsh-todo-proto .ft-trash-head:hover{background:var(--bg-hover)}
 .dsh-todo-proto .ft-trash-ico{width:14px;height:14px;color:var(--fg-caption);flex:none;display:block}
-.dsh-todo-proto .ft-trash-ttl{font-size:11px;font-weight:600}
+.dsh-todo-proto .ft-trash-ttl{font-size:13px;font-weight:700}
 .dsh-todo-proto .ft-trash-count{font-size:10px;color:var(--fg-caption);font-variant-numeric:tabular-nums}
 .dsh-todo-proto .ft-trash-head .sp{flex:1}
 .dsh-todo-proto .ft-trash-clear{width:18px;height:18px;display:grid;place-items:center;color:var(--fg-caption);border-radius:5px;cursor:pointer;flex:none}
@@ -1246,7 +1494,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-trash-clear svg{width:14px;height:14px;display:block}
 .dsh-todo-proto .ft-trash-list{display:none;padding:2px 6px 4px 24px}
 .dsh-todo-proto .ft-trash.open .ft-trash-list{display:block}
-.dsh-todo-proto .ft-trash-item{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11px}
+.dsh-todo-proto .ft-trash-item{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:14px}
 .dsh-todo-proto .ft-trash-label{flex:1;min-width:0;color:var(--fg-caption);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-proto .ft-trash-undo{border:1px solid var(--border-strong);background:var(--bg);border-radius:6px;padding:1px 7px;font-size:10.5px;color:var(--fg-secondary);cursor:pointer;font-family:inherit;flex:none}
 .dsh-todo-proto .ft-trash-undo:hover{color:var(--accent);border-color:var(--accent)}
@@ -1344,7 +1592,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .confirm-body{padding:18px 20px 6px;text-align:center}
 .dsh-todo-proto .confirm-ico{width:42px;height:42px;margin:0 auto 10px;display:grid;place-items:center;border-radius:12px;background:var(--danger-soft);color:var(--danger)}
 .dsh-todo-proto .confirm-ico svg{width:22px;height:22px;display:block}
-.dsh-todo-proto .confirm-title{font-size:14px;font-weight:600;color:var(--fg)}
+.dsh-todo-proto .confirm-title{font-size:16px;font-weight:700;color:var(--fg)}
 .dsh-todo-proto .confirm-desc{font-size:12px;color:var(--fg-secondary);line-height:1.6;margin-top:6px}
 .dsh-todo-proto .confirm-desc b{color:var(--danger)}
 .dsh-todo-proto .confirm-foot{display:flex;gap:8px;padding:12px 20px 18px}
@@ -1352,7 +1600,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .conv-btn.danger{background:var(--danger-fill);border-color:var(--danger-fill);color:#fff}
 .dsh-todo-proto .conv-btn.danger:hover{background:var(--danger-fill-hover)}
 .dsh-todo-proto .remind-body{padding:14px 18px 4px}
-.dsh-todo-proto .remind-task{font-size:13px;font-weight:600;line-height:1.45;margin-bottom:12px}
+.dsh-todo-proto .remind-task{font-size:14px;font-weight:600;line-height:1.45;margin-bottom:12px}
 .dsh-todo-proto .remind-label{font-size:10.5px;color:var(--fg-caption);margin-bottom:6px}
 .dsh-todo-proto .remind-presets{display:flex;flex-wrap:wrap;gap:6px}
 .dsh-todo-proto .remind-presets button, .dsh-todo-proto .remind-custom button{border:1px solid var(--border-strong);background:var(--bg);border-radius:7px;padding:5px 9px;font-size:11.5px;color:var(--fg);cursor:pointer;font-family:inherit}
@@ -1366,9 +1614,9 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ra-head{display:flex;align-items:center;gap:8px;padding:14px 18px 0}
 .dsh-todo-proto .ra-bell{display:inline-flex;color:var(--accent)}
 .dsh-todo-proto .ra-bell svg{width:16px;height:16px;display:block}
-.dsh-todo-proto .ra-title{font-size:13px;font-weight:600}
+.dsh-todo-proto .ra-title{font-size:16px;font-weight:700}
 .dsh-todo-proto .ra-time{margin-left:auto;font-size:11px;color:var(--fg-caption);font-variant-numeric:tabular-nums}
-.dsh-todo-proto .ra-task{padding:8px 18px 0;font-size:13px;font-weight:600;line-height:1.45}
+.dsh-todo-proto .ra-task{padding:8px 18px 0;font-size:14px;font-weight:600;line-height:1.45}
 .dsh-todo-proto .ra-sub{padding:4px 18px 0;font-size:11.5px;color:var(--fg-secondary)}
 .dsh-todo-proto .ra-actions{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px}
 .dsh-todo-proto .modal-mask{position:fixed;inset:0;background:var(--mask);z-index:80;display:none;align-items:center;justify-content:center;padding:20px}
@@ -1376,7 +1624,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .modal{width:min(640px,100%);max-height:88vh;background:var(--bg-overlay);border-radius:14px;
     box-shadow:var(--shadow-dialog);display:flex;flex-direction:column;overflow:hidden;}
 .dsh-todo-proto .modal-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border)}
-.dsh-todo-proto .modal-head .ttl{font-size:14px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-todo-proto .modal-head .ttl{font-size:16px;font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-proto .modal-head .close{border:0;background:transparent;font-size:20px;color:var(--fg-secondary);cursor:pointer;padding:2px 6px;border-radius:6px}
 .dsh-todo-proto .modal-head .open-origin{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border-strong);background:var(--bg);border-radius:7px;padding:4px 8px;font-size:11.5px;color:var(--fg-secondary);cursor:pointer;font-family:inherit;flex:none;white-space:nowrap}
 .dsh-todo-proto .modal-head .open-origin:hover{background:var(--bg-hover);color:var(--accent)}
@@ -1406,7 +1654,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .conv-sub .tick svg{width:10px;height:10px;opacity:0;transform:scale(.6);transition:all .15s}
 .dsh-todo-proto .conv-sub.done .tick{background:var(--check-done-bg);border-color:var(--check-done-bg)}
 .dsh-todo-proto .conv-sub.done .tick svg{opacity:1;transform:scale(1)}
-.dsh-todo-proto .conv-sub .stxt{flex:1;font-size:12px;color:var(--fg);line-height:1.5;outline:none;border-radius:4px;padding:1px 3px}
+.dsh-todo-proto .conv-sub .stxt{flex:1;font-size:14px;color:var(--fg);line-height:1.5;outline:none;border-radius:4px;padding:1px 3px}
 .dsh-todo-proto .conv-sub .stxt:focus{box-shadow:0 0 0 1.5px var(--accent);background:var(--bg)}
 .dsh-todo-proto .conv-sub.done .stxt{color:var(--fg-caption)}
 .dsh-todo-proto .conv-add{margin-top:6px;border:1px dashed var(--border-strong);background:transparent;border-radius:7px;padding:4px 10px;font-size:11px;color:var(--fg-secondary);cursor:pointer;font-family:inherit}
@@ -1475,6 +1723,12 @@ ${MULTILINE_CSS}
 .dsh-todo-float.is-overlay .dsh-todo-proto,.dsh-todo-float.is-overlay .dsh-todo-proto .float-card{overflow:visible}
 .dsh-todo-float.is-docked{background:var(--float-bg);border:1px solid var(--float-border);box-shadow:var(--float-card-shadow)}
 .dsh-todo-float.is-docked .float-card{width:100%;border:0;border-radius:0;box-shadow:none;background:transparent}
+/* Maximized float: still the floating card (same DSH shell tokens) laid over the conversation page. */
+.dsh-todo-float.is-maximized{box-shadow:var(--float-shadow)}
+.dsh-todo-proto .fc-head .expand.is-on{color:var(--accent)}
+.dsh-todo-proto .fc-head .expand .dsh-todo-panel-left-ico{transform:scaleX(-1)}
+/* Five header actions must still fit a 300px float: keep the device name whole. */
+.dsh-todo-float .dsh-todo-proto .fc-head .device-switch{padding:0 4px;gap:4px}
 
 .dsh-todo-proto .rp-head .close{border:0;background:transparent;cursor:pointer}
 .dsh-todo-proto .modal-mask.inpanel{position:absolute;inset:0;z-index:60;padding:0;background:var(--bg)}
@@ -1512,6 +1766,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .skin-switch-btn svg,.dsh-todo-master .skin-switch-btn svg{width:16px;height:16px;display:block}
 .dsh-todo-proto .skin-switch-btn:hover,.dsh-todo-master .skin-switch-btn:hover{background:var(--bg-hover);color:var(--accent)}
 .dsh-todo-proto .skin-switch-btn:focus-visible,.dsh-todo-master .skin-switch-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.dsh-todo-proto *,.dsh-todo-proto *::before,.dsh-todo-proto *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}
 `;
 
     // -------------------------------------------------------------------- icons
@@ -1527,6 +1782,39 @@ ${MULTILINE_CSS}
         h('path', { d: 'M4 18.5l1.6 1.6L8.5 17' }),
         h('path', { d: 'M11.5 19H20' })
       );
+    }
+
+    /**
+     * Left-sidebar "待办" icon. When an update is detected and not yet seen,
+     * show a 6px red dot at the icon's top-right corner — same geometry and
+     * official `--dsw-alias-state-error-primary` token as DSH's badge dot.
+     */
+    function TodoNavIcon(props) {
+      const size = (props && props.size) || 16;
+      const ctx = props && props.ctx;
+      const t = ctx && ctx.locale ? useLocaleTick(ctx) : ((key) => key);
+      const u = useSyncExternalStore(subscribeUpdate, getUpdateSnap);
+      const dot = hasUpdateDot(u);
+      return h('span', {
+        className: 'dsh-todo-nav-icon', 'data-dsh-todo-nav-icon': '',
+        style: { position: 'relative', display: 'inline-flex', width: size + 'px', height: size + 'px', alignItems: 'center', justifyContent: 'center' }
+      },
+        h(TodoIcon, { size }),
+        dot ? h('span', {
+          className: 'dsh-todo-nav-dot', 'data-dsh-todo-update-dot': '',
+          'aria-hidden': 'true', title: t('updateDotLabel'),
+          style: { position: 'absolute', top: '-2px', right: '-2px', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--dsw-alias-state-error-primary)' }
+        }) : null
+      );
+    }
+
+    /** Visually hidden a11y description for the sidebar panel button (official aria-describedby seat). */
+    function TodoNavUpdateLabel(props) {
+      const t = useLocaleTick(props.ctx);
+      const u = useSyncExternalStore(subscribeUpdate, getUpdateSnap);
+      if (!hasUpdateDot(u)) return null;
+      return h('span', { className: 'dsh-todo-sr-only', 'data-dsh-todo-update-label': '' },
+        t('updateDotLabel') + (u.version && u.version.version ? '：' + u.version.version : ''));
     }
 
     function caretSvg() { return svg({ width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: 'M9 6l6 6-6 6' })); }
@@ -1625,9 +1913,107 @@ ${MULTILINE_CSS}
       store.saveChain = store.saveChain
         .then(() => apiPost('/state', { state: snapshot }))
         .then(() => { if (store.snap.saveError) setSnap({ saveError: '' }); })
-        .catch((e) => setSnap({ saveError: String((e && e.message) || e) }))
-        .then(() => { store.saveChainPending -= 1; });
+      .catch((e) => setSnap({ saveError: String((e && e.message) || e) }))
+      .then(() => { store.saveChainPending -= 1; });
       return next;
+    }
+
+    // --------------------------------------------------------- update notices
+    // One shared update snapshot drives the settings dialog and the official
+    // `sidebar.panellist` icon's top-right red dot. Checks delegate to the Host
+    // /update/check endpoint, which asks DSH's pluginManager — never npm/GitHub
+    // directly from the client.
+    const UPDATE_INITIAL_DELAY_MS = 1500;
+    const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+    const updateStore = {
+      snap: { phase: 'idle', kind: null, version: null, installed: null, registry: null, count: 0, reason: '', error: '', problem: '', seen: false, steps: [] },
+      listeners: new Set(),
+      started: false,
+      checking: null
+    };
+    function getUpdateSnap() { return updateStore.snap; }
+    function subscribeUpdate(fn) { updateStore.listeners.add(fn); return () => { updateStore.listeners.delete(fn); }; }
+    function setUpdateSnap(patch) {
+      updateStore.snap = Object.assign({}, updateStore.snap, patch);
+      updateStore.listeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+    }
+    function hasUpdateDot(snap) {
+      const u = snap || updateStore.snap;
+      return !!(u && u.kind === 'available' && u.version && u.version.version && !u.seen);
+    }
+    function markUpdateSeen() {
+      if (updateStore.snap.seen) return;
+      setUpdateSnap({ seen: true });
+    }
+    function checkForUpdates() {
+      if (updateStore.checking) return updateStore.checking;
+      const task = (async () => {
+        setUpdateSnap({ phase: 'checking', error: '' });
+        try {
+          const d = await apiGet('/update/check');
+          const bundle = d && d.bundle;
+          const result = d && d.result;
+          if (!bundle || bundle.update !== 'registry') {
+            setUpdateSnap({ phase: 'result', kind: 'local', bundle, result, version: null, installed: null, registry: null, count: 0, reason: '', error: '', problem: '', seen: true, steps: [] });
+          } else if (result && result.status === 'listed') {
+            const candidates = (result.versions || []).filter((v) => v && v.bundle && !v.deprecated && !v.prerelease && !v.incompatible);
+            if (candidates.length) {
+              setUpdateSnap({ phase: 'result', kind: 'available', version: candidates[0], installed: result.installed, registry: result.registry, bundle, result, count: 0, reason: '', error: '', problem: '', seen: false, steps: [] });
+            } else if ((result.versions || []).length) {
+              const blocked = (result.versions || []).find((v) => v && v.incompatible);
+              setUpdateSnap({ phase: 'result', kind: blocked ? 'need-newer-dsh' : 'none-eligible', version: blocked || null, installed: result.installed, registry: result.registry, bundle, result, count: result.versions.length, reason: '', error: '', problem: '', seen: true, steps: [] });
+            } else {
+              setUpdateSnap({ phase: 'result', kind: 'latest', version: null, installed: result.installed, registry: result.registry, bundle, result, count: 0, reason: '', error: '', problem: '', seen: true, steps: [] });
+            }
+          } else {
+            setUpdateSnap({ phase: 'result', kind: 'refused', bundle, result, version: null, reason: (result && result.reason) || 'unknown', problem: result && result.problem, error: '', seen: true, steps: [] });
+          }
+        } catch (e) {
+          setUpdateSnap({ phase: 'result', kind: 'refused', version: null, reason: String((e && e.message) || e), error: '', seen: true, steps: [] });
+        } finally {
+          updateStore.checking = null;
+        }
+      })();
+      updateStore.checking = task;
+      return task;
+    }
+    async function applyUpdate() {
+      const cur = updateStore.snap;
+      const target = cur.version && cur.version.version;
+      if (!target || cur.phase === 'updating') return;
+      const requestId = 'dsh-todo-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      setUpdateSnap({ phase: 'updating', error: '', steps: [] });
+      const progressTimer = setInterval(() => {
+        apiGet('/update/progress?requestId=' + encodeURIComponent(requestId))
+          .then((d) => { if (updateStore.snap.phase === 'updating' && d && Array.isArray(d.steps)) setUpdateSnap({ steps: d.steps }); })
+          .catch(() => { /* transient */ });
+      }, 500);
+      try {
+        const d = await apiPost('/update', { version: target, registry: cur.registry, requestId });
+        const res = (d && d.result) || {};
+        const change = res.result || {};
+        if (d && d.ok && change.application === 'applied') {
+          setUpdateSnap({ phase: 'result', kind: 'updated', version: { version: res.to || target }, seen: true, error: '', steps: [] });
+        } else {
+          const err = change.error || {};
+          const message = err.diagnostic || err.code || (d && d.error) || 'unknown';
+          setUpdateSnap({ phase: 'result', kind: 'update-failed', error: String(message), steps: [] });
+        }
+      } catch (e) {
+        setUpdateSnap({ phase: 'result', kind: 'update-failed', error: String((e && e.message) || e), steps: [] });
+      } finally {
+        clearInterval(progressTimer);
+      }
+    }
+    function startUpdateChecks(ctx) {
+      ctx.effect(() => {
+        if (updateStore.started) return undefined;
+        updateStore.started = true;
+        const initial = setTimeout(() => { void checkForUpdates(); }, UPDATE_INITIAL_DELAY_MS);
+        const interval = setInterval(() => { void checkForUpdates(); }, UPDATE_CHECK_INTERVAL_MS);
+        if (typeof interval.unref === 'function') interval.unref();
+        return () => { clearTimeout(initial); clearInterval(interval); updateStore.started = false; };
+      }, 'dsh-todo: update check');
     }
 
     // ----------------------------------------------------------- float window
@@ -1672,10 +2058,86 @@ ${MULTILINE_CSS}
       return localized && localized !== 'workspace.defaultName' ? localized : title;
     }
 
+    // Live authoritative WorkspaceView list from DSH's official `workspaces`
+    // service. A todo project's stored `name` can be a folder path segment
+    // (created before the workspace was registered, or from a session cwd) or
+    // stale after a DSH workspace rename; always prefer the official title
+    // matched by dshWorkspaceId / dshCwd.
+    let officialWorkspaces = [];
+    const officialWorkspaceListeners = new Set();
+    function getOfficialWorkspaces() { return officialWorkspaces; }
+    function subscribeOfficialWorkspaces(fn) {
+      officialWorkspaceListeners.add(fn);
+      return () => { officialWorkspaceListeners.delete(fn); };
+    }
+    function setOfficialWorkspaces(items) {
+      const next = Array.isArray(items) ? items : [];
+      if (next === officialWorkspaces) return;
+      officialWorkspaces = next;
+      officialWorkspaceListeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+    }
+    function officialWorkspaceFor(project) {
+      if (!project) return null;
+      const list = getOfficialWorkspaces();
+      if (project.dshWorkspaceId) {
+        const byId = list.find((w) => w && String(w.workspaceId) === String(project.dshWorkspaceId));
+        if (byId) return byId;
+      }
+      if (project.dshCwd) {
+        const byPath = list.find((w) => w && w.path === project.dshCwd);
+        if (byPath) return byPath;
+      }
+      return null;
+    }
+    function workspaceTitleOf(project, t) {
+      if (!project) return '';
+      const official = officialWorkspaceFor(project);
+      return workspaceDisplayTitle(official && official.title ? official.title : project.name, t);
+    }
+
+    // Persist official titles into the todo state so every surface (island
+    // summary, icon dialog, toasts, todo_manage tool) agrees with DSH, even
+    // before a host-originated sync has landed.
+    function syncOfficialWorkspaceNames(items) {
+      const cur = store.snap.state;
+      if (!cur || !Array.isArray(items) || !items.length) return;
+      const byId = new Map();
+      const byPath = new Map();
+      for (const w of items) {
+        if (!w || typeof w.title !== 'string' || !w.title.trim()) continue;
+        if (w.workspaceId) byId.set(String(w.workspaceId), w);
+        if (w.path) byPath.set(w.path, w);
+      }
+      const matchOf = (p) => (p.dshWorkspaceId && byId.get(String(p.dshWorkspaceId)))
+        || (p.dshCwd && byPath.get(p.dshCwd)) || null;
+      let touched = false;
+      for (const d of cur.devices || []) {
+        for (const p of d.projects || []) {
+          const w = matchOf(p);
+          if (w && p.name !== w.title) { touched = true; break; }
+        }
+        if (touched) break;
+      }
+      if (!touched) return;
+      mutateStore((s) => {
+        for (const d of s.devices || []) {
+          for (const p of d.projects || []) {
+            const w = matchOf(p);
+            if (w && p.name !== w.title) p.name = w.title;
+          }
+        }
+      });
+    }
+
     // Official SessionPanelToggle / Button.module.css code, copied for the top-right 待办 toggle:
     // Button base (sm/ghost), trigger aria-expanded colours, Collapse grid animation, island parts,
     // count typography and the border-glow ring (glow / track / beadHead / beadTail).
-    const TOGGLE_CSS = `
+    // Shared badge used by the island and the workspace-icon dialog.
+    const WORKSPACE_ICON_BASE_CSS = `
+.dsh-todo-ws-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;border-radius:4px;overflow:hidden;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:9px;font-weight:700;line-height:16px;letter-spacing:0;text-transform:uppercase;user-select:none}
+.dsh-todo-ws-icon>img{display:block;width:100%;height:100%;object-fit:cover}`;
+
+    const TOGGLE_CSS = `${WORKSPACE_ICON_BASE_CSS}
 @keyframes dsh-todo-tgl-emphasize{0%{scale:1.25}}
 .dsh-todo-tgl-button{box-sizing:border-box;border-radius:var(--dsw-radius-md);cursor:pointer;color:var(--dsw-alias-label-primary);background:0 0;border:none;justify-content:center;align-items:center;gap:4px;padding:0 14px;font-size:14px;line-height:22px;display:inline-flex}
 .dsh-todo-tgl-button:disabled{cursor:not-allowed;opacity:.4}
@@ -1697,8 +2159,11 @@ ${MULTILINE_CSS}
 .dsh-todo-tgl-part>:before{content:"";background:var(--dsw-alias-border-l3);opacity:0;width:.5px;height:11px;transition:opacity var(--motion);position:absolute;left:0}
 .dsh-todo-tgl-part:not([data-collapsed])~.dsh-todo-tgl-part>:before{opacity:1}
 .dsh-todo-tgl-ws>*{padding-inline:8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
-.dsh-todo-tgl-ws-name{max-width:132px;overflow:hidden;text-overflow:ellipsis}
-.dsh-todo-tgl-ws .dsh-todo-tgl-count{color:var(--dsw-alias-label-primary);font-weight:600;margin-inline-start:5px;padding-inline:0 8px}
+.dsh-todo-tgl-ws-row{display:flex;align-items:center;min-width:0}
+.dsh-todo-tgl-ws-title{flex:none;min-width:0}
+.dsh-todo-tgl-ws-title:not([data-collapsed])>*{padding-inline:5px 0}
+.dsh-todo-tgl-ws-name{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-todo-tgl-ws .dsh-todo-tgl-count{color:var(--dsw-alias-label-primary);font-weight:600;margin-inline-start:5px;padding-inline:0}
 .dsh-todo-tgl-count{width:calc(var(--digits) * 1ch);font-variant-numeric:tabular-nums;transition:width var(--motion), margin var(--motion);margin-inline-start:5px;font-size:12px;font-weight:500}
 .dsh-todo-tgl-count:empty{margin-inline-start:0}
 .dsh-todo-tgl-count:before{content:"\u200b"}
@@ -1734,8 +2199,29 @@ ${MULTILINE_CSS}
     function ProtoTrashIco() { return svg({ className: 'ft-trash-ico', viewBox: '0 0 24 24', fill: 'none' }, h('path', { d: ICON_TRASH, stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' })); }
     function ProtoBell() { return svg({ viewBox: '0 0 24 24', fill: 'none' }, h('path', { d: ICON_BELL_A, stroke: 'currentColor', strokeWidth: 1.7, strokeLinejoin: 'round' }), h('path', { d: ICON_BELL_B, stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' })); }
     function ProtoBellBig() { return svg({ viewBox: '0 0 24 24', fill: 'none' }, h('path', { d: ICON_BELL_A, stroke: 'currentColor', strokeWidth: 1.7, strokeLinejoin: 'round' }), h('path', { d: ICON_BELL_B, stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' })); }
-    function ProtoExpandOut() { return svg({ viewBox: '0 0 24 24', fill: 'none' }, h('path', { d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' })); }
-    function ProtoCollapseIn() { return svg({ viewBox: '0 0 24 24', fill: 'none' }, h('path', { d: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' })); }
+    // DSH right-sidebar fullscreen toggle glyphs (PanelChrome's own
+    // FullscreenGlyph / ExitFullscreenGlyph; they are local to
+    // dsh-client-ui-sidebar-right and not exported by ui-primitives).
+    // Path data is copied verbatim from the installed DSH source.
+    function FloatFullscreenGlyph() {
+      return svg({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('path', { d: 'M2.33203 10.4054V13.1681C2.33229 13.444 2.55605 13.6681 2.83203 13.6681H5.49512V14.6681H2.83203C2.00376 14.6681 1.33229 13.9963 1.33203 13.1681V10.4054H2.33203ZM14.6689 13.1681C14.6687 13.996 13.9968 14.6676 13.1689 14.6681H10.4951V13.6681H13.1689C13.4445 13.6676 13.6687 13.4437 13.6689 13.1681V10.4054H14.6689V13.1681ZM13.1689 1.33118C13.9969 1.33163 14.6688 2.00315 14.6689 2.83118V5.4054H13.6689V2.83118C13.6688 2.55544 13.4446 2.33162 13.1689 2.33118H10.4951V1.33118H13.1689ZM5.49512 2.33118H2.83203C2.55598 2.33118 2.33218 2.55516 2.33203 2.83118V5.4054H1.33203V2.83118C1.33218 2.00288 2.00369 1.33118 2.83203 1.33118H5.49512V2.33118Z', fill: 'currentColor' }));
+    }
+    function FloatExitFullscreenGlyph() {
+      return svg({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('path', { d: 'M9 2.5V6C9 6.26522 9.10536 6.51957 9.29289 6.70711C9.48043 6.89464 9.73478 7 10 7H13.5', stroke: 'currentColor' }),
+        h('path', { d: 'M7 13.5V10C7 9.73478 6.89464 9.48043 6.70711 9.29289C6.51957 9.10536 6.26522 9 6 9H2.5', stroke: 'currentColor' }));
+    }
+    // DSH sidebar icon (panel-left-outline, regular 1px). The fallback path
+    // data is the exact official ICON_ARTWORK for `panel-left-outline`; the
+    // CSS mirrors it (like DSH does) for a right-sidebar toggle.
+    function PanelLeftGlyph() {
+      if (UIPanelLeftOutlineRegular) return h(UIPanelLeftOutlineRegular, { size: 16, className: 'dsh-todo-panel-left-ico' });
+      return svg({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', strokeWidth: 1,
+        className: 'dsh-todo-panel-left-ico', 'aria-hidden': true },
+        h('path', { d: 'M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z', vectorEffect: 'non-scaling-stroke', stroke: 'currentColor' }),
+        h('path', { d: 'M5.5 1.5V14.5', vectorEffect: 'non-scaling-stroke', stroke: 'currentColor' }));
+    }
     function ProtoPlus() { return svg({ viewBox: '0 0 24 24', fill: 'none' }, h('path', { d: 'M12 5v14M5 12h14', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' })); }
     function ProtoDrag() { return svg({ viewBox: '0 0 24 24', fill: 'currentColor' }, ...[6, 12, 18].flatMap((cy) => [h('circle', { key: 'a' + cy, cx: 9, cy, r: 1.7 }), h('circle', { key: 'b' + cy, cx: 15, cy, r: 1.7 })])); }
     function ProtoTrash() { return svg({ viewBox: '0 0 24 24', fill: 'none' }, h('path', { d: ICON_TRASH, stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' })); }
@@ -2001,9 +2487,11 @@ ${MULTILINE_CSS}
       const [updateUi, setUpdateUi] = useState({ phase: 'idle' });
       const [, setSecTick] = useState(0);
       const [wsScroll, setWsScroll] = useState({ left: false, right: false });
+      const [iconDialog, setIconDialog] = useState(null);
 
       const rootRef = useRef(null);
       const wsTabsRef = useRef(null);
+      const iconReturnRef = useRef(null);
       const stateRef = useRef(state);
       stateRef.current = state;
       const dragRef = useRef(null);
@@ -2027,6 +2515,14 @@ ${MULTILINE_CSS}
         clearTimeout(toastTimer.current); clearTimeout(clickTimer.current); clearTimeout(draftTimer.current);
         document.body.classList.remove('dsh-todo-dragging');
       }, []);
+      useEffect(() => {
+        if (iconDialog) return undefined;
+        const el = iconReturnRef.current;
+        if (!el) return undefined;
+        iconReturnRef.current = null;
+        try { if (typeof el.focus === 'function' && el.isConnected !== false) el.focus({ preventScroll: true }); } catch { /* ignore */ }
+        return undefined;
+      }, [iconDialog]);
 
       // -------------------------------------------------------- devices / projects
       const device = curDevice(state);
@@ -2062,7 +2558,14 @@ ${MULTILINE_CSS}
       const switchProject = (proj) => {
         if (!proj || proj.id === state.activeProjectId) return;
         mutate((s) => { s.activeProjectId = proj.id; });
-        showToast(t('workspaceSwitched', { name: workspaceDisplayTitle(proj.name, t) }));
+        showToast(t('workspaceSwitched', { name: workspaceTitleOf(proj, t) }));
+      };
+      const openWorkspaceIconDialog = (proj, e) => {
+        if (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
+        const d = curDevice(state);
+        if (!d || !proj) return;
+        iconReturnRef.current = (e && e.currentTarget) || null;
+        setIconDialog({ deviceId: d.id, projectId: proj.id });
       };
       const addProject = () => {
         const dev = curDevice(state);
@@ -2127,7 +2630,7 @@ ${MULTILINE_CSS}
         const loc = locateAcross(state, targetId);
         if (loc && (loc.proj.id !== state.activeProjectId || loc.dev.id !== state.activeDeviceId)) {
           mutate((s) => { s.activeDeviceId = loc.dev.id; s.activeProjectId = loc.proj.id; });
-          showToast(t('workspaceSwitchedInline', { name: workspaceDisplayTitle(loc.proj.name, t) }));
+          showToast(t('workspaceSwitchedInline', { name: workspaceTitleOf(loc.proj, t) }));
         }
         expandRelated(targetId);
         mutate((s) => { const r = locateAcross(s, targetId); if (r) markReadObj(r.node); });
@@ -2188,8 +2691,8 @@ ${MULTILINE_CSS}
         clearTimeout(draftTimer.current);
         if (created) {
           const where = created.dev.kind === 'remote'
-            ? '远程 DSH「' + created.dev.name + '」的工作区「' + workspaceDisplayTitle(created.proj.name, t) + '」'
-            : '工作区「' + workspaceDisplayTitle(created.proj.name, t) + '」';
+            ? '远程 DSH「' + created.dev.name + '」的工作区「' + workspaceTitleOf(created.proj, t) + '」'
+            : '工作区「' + workspaceTitleOf(created.proj, t) + '」';
           showToast('已在' + where + '创建会话：' + created.title);
         }
       };
@@ -2990,10 +3493,11 @@ ${MULTILINE_CSS}
             if (el.dataset.centeredFor !== project.id) { el.dataset.centeredFor = project.id; centerActiveTab(el); }
           }
         } }, projects.map((pr) => {
-          const label = workspaceDisplayTitle(pr.name, t);
+          const label = workspaceTitleOf(pr, t);
           return h('button', {
             key: pr.id, type: 'button', role: 'tab', className: 'ws-tab' + (pr.id === (project && project.id) ? ' active' : ''),
-            'aria-selected': pr.id === (project && project.id) ? 'true' : 'false', title: label, onClick: () => switchProject(pr)
+            'aria-selected': pr.id === (project && project.id) ? 'true' : 'false', title: label, onClick: () => switchProject(pr),
+            onContextMenu: (e) => openWorkspaceIconDialog(pr, e), 'aria-haspopup': 'dialog', 'data-ws-tab': pr.id
           }, label);
         })),
         h('button', { type: 'button', className: 'ws-nav' + (wsScroll.right ? '' : ' is-hidden'), title: t('nextWorkspace'), disabled: activeIdx < 0 || activeIdx >= projects.length - 1, onClick: () => { if (activeIdx >= 0 && activeIdx < projects.length - 1) switchProject(projects[activeIdx + 1]); } }, '›')
@@ -3147,13 +3651,28 @@ ${MULTILINE_CSS}
         } }, '↻') : null,
         h('button', { type: 'button', className: 'expand', id: variant === 'float' ? 'addProjectBtn' : 'addProjectBtnRp', title: '新建工作区', 'aria-label': '新建工作区', onClick: addProject }, ProtoProjectAdd()),
         variant === 'float'
-          ? h('button', { type: 'button', className: 'expand', id: 'ftExpandAll', title: '展开完整侧边栏', onClick: openInSidebar }, ProtoExpandOut())
-          : h('button', { type: 'button', className: 'expand', id: 'rpCollapseBtn', title: '收起侧边栏', onClick: collapseToFloat }, ProtoCollapseIn())
+          ? h('button', {
+              type: 'button', className: 'expand' + (props.maximized ? ' is-on' : ''), id: 'ftMaximize',
+              title: props.maximized ? '还原待办浮窗' : '放大待办浮窗',
+              'aria-label': props.maximized ? '还原待办浮窗' : '放大待办浮窗',
+              'aria-pressed': !!props.maximized, 'data-dsh-todo-maximize': '',
+              onClick: props.onToggleMaximize || undefined
+            }, props.maximized ? h(FloatExitFullscreenGlyph) : h(FloatFullscreenGlyph))
+          : null,
+        variant === 'float'
+          ? h('button', { type: 'button', className: 'expand', id: 'ftExpandAll', title: '展开完整侧边栏', 'aria-label': '展开完整侧边栏', onClick: openInSidebar }, h(PanelLeftGlyph))
+          : h('button', { type: 'button', className: 'expand', id: 'rpCollapseBtn', title: '收起侧边栏', 'aria-label': '收起侧边栏', onClick: collapseToFloat }, h(PanelLeftGlyph))
       );
       const protoHead = h('div', { className: 'fc-head' }, devSwitch, h('span', { className: 'sp' }), headActions);
 
       // ---------------------------------------------------------------- dialogs
       const dialogList = [];
+      if (iconDialog) {
+        dialogList.push(h(WorkspaceIconDialog, {
+          key: 'ws-icon', deviceId: iconDialog.deviceId, projectId: iconDialog.projectId, t,
+          onClose: () => setIconDialog(null), onToast: showToast
+        }));
+      }
 
       if (convNode) {
         const msgs = Array.isArray(convNode.conv) ? convNode.conv : [];
@@ -3606,7 +4125,463 @@ ${MULTILINE_CSS}
       }, h('span', null, children));
     }
 
+    // The workspace badge: the uploaded raster icon, or the workspace title's
+    // first letter (the fallback when no icon was uploaded).
+    function WorkspaceIconBadge({ icon, name }) {
+      const src = sanitizeWorkspaceIcon(icon);
+      return h('span', { className: 'dsh-todo-ws-icon', 'aria-hidden': 'true' },
+        src
+          ? h('img', { src, alt: '', draggable: false })
+          : h('span', { className: 'dsh-todo-ws-icon-letter' }, workspaceIconLetter(name)));
+    }
+
+    // ------------------------------------------------------- workspace icon UI
+    // Uploading resizes the picture through a 64×64 canvas (PNG data URL) and
+    // stores it on project.icon, which is what the island reads. SVG is
+    // rasterized locally too, so only png/jpeg/webp data URLs are persisted.
+    const WORKSPACE_ICON_FILE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+    const WORKSPACE_ICON_MAX_BYTES = 4 * 1024 * 1024;
+    const WORKSPACE_ICON_SIZE = 64;
+
+    function workspaceIconFromImage(img) {
+      const doc = typeof document !== 'undefined' ? document : null;
+      if (!doc || typeof doc.createElement !== 'function') throw new Error('decode');
+      const canvas = doc.createElement('canvas');
+      if (!canvas || typeof canvas.getContext !== 'function') throw new Error('decode');
+      const sw = Number(img && (img.naturalWidth || img.width)) || 0;
+      const sh = Number(img && (img.naturalHeight || img.height)) || 0;
+      if (!sw || !sh) throw new Error('decode');
+      canvas.width = WORKSPACE_ICON_SIZE;
+      canvas.height = WORKSPACE_ICON_SIZE;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || typeof ctx.drawImage !== 'function') throw new Error('decode');
+      const scale = Math.max(WORKSPACE_ICON_SIZE / sw, WORKSPACE_ICON_SIZE / sh);
+      const dw = sw * scale, dh = sh * scale;
+      if (ctx.imageSmoothingEnabled !== undefined) ctx.imageSmoothingEnabled = true;
+      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+      if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, WORKSPACE_ICON_SIZE, WORKSPACE_ICON_SIZE);
+      ctx.drawImage(img, (WORKSPACE_ICON_SIZE - dw) / 2, (WORKSPACE_ICON_SIZE - dh) / 2, dw, dh);
+      const out = typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : '';
+      return sanitizeWorkspaceIcon(out);
+    }
+
+    function readWorkspaceIconFile(file) {
+      return new Promise((resolve, reject) => {
+        if (!file) { reject(new Error('type')); return; }
+        const mime = String(file.type || '').toLowerCase();
+        const byExt = /\.(?:png|jpe?g|webp|svg)$/i.test(String(file.name || ''));
+        if (WORKSPACE_ICON_FILE_TYPES.indexOf(mime) < 0 && !byExt) { reject(new Error('type')); return; }
+        if (Number(file.size) > WORKSPACE_ICON_MAX_BYTES) { reject(new Error('size')); return; }
+        const Reader = typeof FileReader !== 'undefined' ? FileReader : null;
+        const ImageCtor = typeof Image !== 'undefined' ? Image : null;
+        if (!Reader || !ImageCtor) { reject(new Error('decode')); return; }
+        const reader = new Reader();
+        reader.onerror = () => reject(new Error('read'));
+        reader.onload = () => {
+          const img = new ImageCtor();
+          img.onerror = () => reject(new Error('decode'));
+          img.onload = () => {
+            try {
+              const out = workspaceIconFromImage(img);
+              if (!out) reject(new Error('decode')); else resolve(out);
+            } catch (err) { reject(err); }
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function workspaceIconErrorText(err, t) {
+      const code = err && err.message;
+      if (code === 'size') return t('wsIconTooLarge');
+      if (code === 'type') return t('wsIconBadType');
+      return t('wsIconBadFile');
+    }
+
+    function findWorkspaceById(st, deviceId, projectId) {
+      for (const dev of (st && st.devices) || []) {
+        if (!dev || dev.id !== deviceId) continue;
+        for (const proj of dev.projects || []) if (proj && proj.id === projectId) return proj;
+      }
+      return null;
+    }
+
+    const WORKSPACE_ICON_CSS = `${WORKSPACE_ICON_BASE_CSS}
+.dsh-todo-ws-icon-body{display:flex;flex-direction:column;min-width:0}
+.dsh-todo-ws-icon-preview{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:var(--dsw-alias-interactive-bg-hover);min-width:0}
+.dsh-todo-ws-icon-preview>.dsh-todo-ws-icon{width:48px;height:48px;border-radius:12px;font-size:22px;line-height:48px;background:var(--dsw-alias-interactive-bg-active)}
+.dsh-todo-ws-icon-preview-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dsh-todo-ws-icon-preview-name{font-size:14px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-todo-ws-icon-preview-state{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-todo-ws-icon-hint{margin:10px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-todo-ws-icon-error{margin:8px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#ec1313)}
+.dsh-todo-ws-icon-pick{margin-top:12px}
+.dsh-todo-proto .modal.ws-icon-modal{width:min(420px,100%)}
+.dsh-todo-proto .ws-icon-modal-body{padding:16px 18px 0;display:flex;flex-direction:column}
+.dsh-todo-proto .ws-icon-modal-body .dsh-todo-ws-icon-preview{background:var(--bg-active);color:var(--fg-secondary)}
+.dsh-todo-proto .ws-icon-modal-body .dsh-todo-ws-icon-preview>.dsh-todo-ws-icon{background:var(--bg-card);color:var(--fg-secondary);border:1px solid var(--border-strong)}
+.dsh-todo-proto .ws-icon-modal-body .dsh-todo-ws-icon-preview-name{color:var(--fg)}
+.dsh-todo-proto .ws-icon-modal-body .dsh-todo-ws-icon-preview-state,
+.dsh-todo-proto .ws-icon-modal-body .dsh-todo-ws-icon-hint{color:var(--fg-secondary)}
+.dsh-todo-proto .ws-icon-modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px 16px;border-top:1px solid var(--border);margin-top:14px}`;
+
+    // Opened by right-clicking a workspace tab (main page, float card and
+    // right sidebar). Uses the official DSH Modal for focus trap / Escape /
+    // mask semantics when it is available, with a matching local fallback.
+    function WorkspaceIconDialog({ deviceId, projectId, t, onClose, onToast }) {
+      const snap = useSyncExternalStore(subscribeStore, getSnap);
+      const [error, setError] = useState('');
+      const [busy, setBusy] = useState(false);
+      const fileRef = useRef(null);
+      const project = findWorkspaceById(snap.state, deviceId, projectId);
+      const missing = !project;
+      useEffect(() => { if (missing) onClose(); }, [missing]);
+      if (missing) return null;
+
+      const name = workspaceTitleOf(project, t) || '';
+      const icon = sanitizeWorkspaceIcon(project.icon);
+      const hasIcon = !!icon;
+
+      const applyIcon = (nextIcon, message) => {
+        mutateStore((s) => {
+          const p = findWorkspaceById(s, deviceId, projectId);
+          if (!p) return;
+          if (nextIcon) p.icon = nextIcon; else delete p.icon;
+        });
+        if (onToast) onToast(message);
+      };
+
+      const pick = () => { if (fileRef.current && typeof fileRef.current.click === 'function') fileRef.current.click(); };
+      const onFile = (event) => {
+        const input = event.currentTarget || event.target;
+        const file = input && input.files && input.files[0];
+        if (input) { try { input.value = ''; } catch { /* ignore */ } }
+        if (!file) return;
+        setError('');
+        setBusy(true);
+        readWorkspaceIconFile(file).then((dataUrl) => {
+          if (!dataUrl) throw new Error('decode');
+          setBusy(false);
+          applyIcon(dataUrl, t('wsIconUpdated', { name }));
+        }).catch((err) => {
+          setBusy(false);
+          setError(workspaceIconErrorText(err, t));
+        });
+      };
+      const onRemove = () => {
+        setError('');
+        applyIcon('', t('wsIconRemoved'));
+      };
+
+      const pickLabel = hasIcon ? t('wsIconReplace') : t('wsIconUpload');
+      const pickBtn = UIButton
+        ? h(UIButton, {
+            variant: 'outline', size: 'sm', id: 'wsIconPickBtn', 'data-modal-autofocus': true,
+            onClick: pick, disabled: busy
+          }, pickLabel)
+        : h('button', {
+            type: 'button', id: 'wsIconPickBtn', className: 'conv-btn',
+            onClick: pick, disabled: busy, 'data-modal-autofocus': true
+          }, pickLabel);
+      const removeBtn = hasIcon
+        ? (UIButton
+            ? h(UIButton, { variant: 'ghost', size: 'sm', id: 'wsIconRemoveBtn', onClick: onRemove }, t('wsIconRemove'))
+            : h('button', { type: 'button', id: 'wsIconRemoveBtn', className: 'conv-btn', onClick: onRemove }, t('wsIconRemove')))
+        : null;
+      const doneBtn = UIButton
+        ? h(UIButton, { variant: 'primary', size: 'sm', id: 'wsIconDoneBtn', onClick: onClose }, t('wsIconDone'))
+        : h('button', { type: 'button', id: 'wsIconDoneBtn', className: 'conv-btn primary', onClick: onClose }, t('wsIconDone'));
+
+      const body = h('div', { className: 'dsh-todo-ws-icon-body' },
+        h('style', null, WORKSPACE_ICON_CSS),
+        h('div', { className: 'dsh-todo-ws-icon-preview' },
+          h(WorkspaceIconBadge, { icon, name }),
+          h('div', { className: 'dsh-todo-ws-icon-preview-txt' },
+            h('div', { className: 'dsh-todo-ws-icon-preview-name' }, name),
+            h('div', { className: 'dsh-todo-ws-icon-preview-state' }, hasIcon ? t('wsIconCustom') : t('wsIconDefault')))),
+        h('p', { className: 'dsh-todo-ws-icon-hint' }, t('wsIconHint')),
+        error ? h('p', { className: 'dsh-todo-ws-icon-error', role: 'alert' }, error) : null,
+        h('div', { className: 'dsh-todo-ws-icon-pick' },
+          h('input', {
+            ref: fileRef, type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml',
+            style: { display: 'none' }, onChange: onFile, 'aria-hidden': 'true', tabIndex: -1
+          }),
+          pickBtn));
+
+      if (UIModal) {
+        return h(UIModal, {
+          open: true, onClose, title: t('wsIconTitle'), closeLabel: t('close'),
+          description: t('wsIconDesc'), footer: [removeBtn, doneBtn].filter(Boolean)
+        }, body);
+      }
+      return h('div', {
+        className: 'modal-mask open',
+        onClick: (e) => { if (e.target === e.currentTarget) onClose(); }
+      }, h('div', {
+        className: 'modal ws-icon-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('wsIconTitle'),
+        onKeyDown: (e) => { if (e.key === 'Escape') { if (e.stopPropagation) e.stopPropagation(); onClose(); } }
+      },
+        h('div', { className: 'modal-head' },
+          h('span', { className: 'ttl' }, t('wsIconTitle')),
+          h('button', { type: 'button', className: 'close', title: t('close'), 'aria-label': t('close'), onClick: onClose }, '×')),
+        h('div', { className: 'ws-icon-modal-body' }, body),
+        h('div', { className: 'ws-icon-modal-foot' }, removeBtn, doneBtn)));
+    }
+
     // ------------------------------------------------------------------ header
+    // ------------------------------------------------ workspace island hover card
+    // Native-first check (DSH 0.3.0-rc.4): `@deepseek-ai/dsh-client-ui-primitives`
+    // exports HoverCard, Modal, Checkbox, Button, Tooltip and StateDot. Task
+    // title clicks reuse the existing `openAiConv(node)` entry point (the same
+    // official AI conversation dialog the Todo float window opens). Official
+    // Checkbox and StateDot are used for the rows (with token-matching local
+    // fallbacks when the primitives are unavailable). Official `HoverCard` cannot satisfy the
+    // approved placement: `variant="preview"` sizes itself to
+    // `widthAnchorRef.width - 48` at `left = bounds.left + 24`, and `inline`
+    // caps at 300px on the anchor's left edge; neither can place a fixed 330px
+    // card that follows the pointer with viewport-edge clamping. The fallback below copies the official
+    // HoverCard behavior and material from HoverCard.tsx, HoverCard.module.css
+    // (.card/.preview) and pointer-grace.ts: 500ms dwell, 180ms pointer grace,
+    // Escape dismissal, 100ms opacity fade, --dsw-radius-lg,
+    // --dsw-elevation-panel and --dsw-alias-bg-layer-1.
+    const ISLAND_HOVER_OPEN_DELAY_MS = 500;
+    const ISLAND_HOVER_GRACE_MS = 180;
+    const ISLAND_HOVER_CARD_WIDTH = 330;
+    const ISLAND_HOVER_MAX_HEIGHT = 420;
+    const ISLAND_HOVER_PREVIEW_FADE_MS = 100;
+
+    const ISLAND_HOVER_CSS = `
+.dsh-todo-hc{position:fixed;z-index:100;box-sizing:border-box;display:flex;flex-direction:column;max-height:420px;padding:0;overflow:hidden;border:0;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-panel);opacity:1;transition:opacity var(--dsh-hover-preview-fade,100ms) linear;-webkit-app-region:no-drag}
+.dsh-todo-hc::before{content:"";position:absolute;top:-8px;left:0;right:0;height:8px;background:transparent}
+@media(prefers-reduced-motion:reduce){.dsh-todo-hc{transition:none}}
+.dsh-todo-hc-head{display:flex;align-items:center;gap:8px;padding:12px 14px 9px;border-bottom:.5px solid var(--dsw-alias-border-l3);flex:none}
+.dsh-todo-hc-head .dsh-todo-ws-icon{width:20px;height:20px;font-size:10px;border-radius:var(--dsw-radius-xs)}
+.dsh-todo-hc-wsname{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.dsh-todo-hc-count{font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsh-todo-hc-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 14px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-module-platform);flex:none;white-space:nowrap}
+.dsh-todo-hc-list{flex:1;overflow:auto;padding:6px 8px}
+.dsh-todo-hc-row{display:flex;align-items:center;gap:9px;min-height:38px;padding:6px 8px;border-radius:var(--dsw-radius-sm);font-size:12.5px;line-height:18px}
+@media(hover:hover){.dsh-todo-hc-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-todo-hc-dot{flex:none}
+.dsh-todo-hc-dot-fallback{flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+.dsh-todo-hc-dot[data-status="running"],.dsh-todo-hc-dot-fallback[data-status="running"]{color:var(--dsw-alias-state-idle-primary)}
+.dsh-todo-hc-dot[data-status="attention"],.dsh-todo-hc-dot-fallback[data-status="attention"]{color:var(--dsw-alias-state-warn-primary)}
+.dsh-todo-hc-dot[data-status="failed"],.dsh-todo-hc-dot-fallback[data-status="failed"]{color:var(--dsw-alias-state-error-primary)}
+.dsh-todo-hc-dot[data-status="done"],.dsh-todo-hc-dot-fallback[data-status="done"]{color:var(--dsw-alias-state-success-primary)}
+.dsh-todo-hc-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;text-align:left;border:0;background:transparent;padding:0;font-size:12.5px;color:inherit}
+.dsh-todo-hc-title:hover{text-decoration:underline;text-underline-offset:2px}
+.dsh-todo-hc-title:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-todo-hc-row.done .dsh-todo-hc-title{text-decoration:line-through;color:var(--dsw-alias-label-tertiary)}
+.dsh-todo-hc-chk{position:relative;flex:none}
+.dsh-todo-hc-chk>span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.dsh-todo-hc-chk-native{appearance:none;box-sizing:border-box;flex:0 0 auto;width:16px;height:16px;margin:0;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-xs);background:var(--dsw-alias-bg-layer-1);cursor:pointer;display:inline-grid;place-content:center;padding:0}
+.dsh-todo-hc-chk-native:checked{border-color:var(--dsw-alias-button-primary-fill);background:var(--dsw-alias-button-primary-fill)}
+.dsh-todo-hc-chk-native:checked::after{content:"";width:8px;height:5px;border-left:1.6px solid var(--dsw-alias-label-primary-foreground);border-bottom:1.6px solid var(--dsw-alias-label-primary-foreground);transform:rotate(-45deg) translate(1px,-1px)}
+.dsh-todo-hc-chk-native:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-todo-hc-foot{padding:8px 14px;border-top:.5px solid var(--dsw-alias-border-l3);font-size:10.5px;color:var(--dsw-alias-label-tertiary);line-height:1.5;flex:none}
+.dsh-todo-hc-donehead{font-size:10.5px;color:var(--dsw-alias-label-tertiary);padding:8px 8px 2px}
+.dsh-todo-hc-empty{padding:24px 14px;text-align:center;font-size:12px;color:var(--dsw-alias-label-tertiary)}
+`;
+
+    const islandHover = { snap: Object.freeze({ key: '', anchor: null, pointer: null, frozen: false }), listeners: new Set() };
+    let islandHoverPointer = null;
+    let islandHoverRaf = 0;
+    let islandHoverPending = null;
+    function getIslandHover() { return islandHover.snap; }
+    function subscribeIslandHover(fn) { islandHover.listeners.add(fn); return () => islandHover.listeners.delete(fn); }
+    function setIslandHover(next) {
+      const cur = islandHover.snap;
+      const pointer = next.pointer || null;
+      const frozen = !!next.frozen;
+      if (cur.key === next.key && cur.anchor === (next.anchor || null)
+        && cur.pointer === pointer && cur.frozen === frozen) return;
+      islandHover.snap = Object.freeze({ key: next.key, anchor: next.anchor || null, pointer, frozen });
+      islandHover.listeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+    }
+    /** Throttled pointer tracking (one rAF per frame); frozen cards ignore moves. */
+    function trackIslandHoverPointer(x, y, immediate = false) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      islandHoverPointer = { x, y };
+      const cur = islandHover.snap;
+      if (!cur.key || cur.frozen) return;
+      if (cur.pointer && cur.pointer.x === x && cur.pointer.y === y) return;
+      islandHoverPending = { x, y };
+      const apply = () => {
+        islandHoverRaf = 0;
+        const p = islandHoverPending;
+        islandHoverPending = null;
+        if (!p) return;
+        const s = islandHover.snap;
+        if (!s.key || s.frozen) return;
+        setIslandHover({ key: s.key, anchor: s.anchor, pointer: { x: p.x, y: p.y }, frozen: false });
+      };
+      if (immediate || typeof requestAnimationFrame !== 'function') apply();
+      else if (!islandHoverRaf) islandHoverRaf = requestAnimationFrame(apply);
+    }
+    function resumeIslandHoverPointer(key, anchor) {
+      const s = islandHover.snap;
+      if (s.key === key && s.frozen) setIslandHover({ key, anchor, pointer: s.pointer, frozen: false });
+    }
+    let islandHoverOpenTimer = null;
+    let islandHoverCloseTimer = null;
+    function clearIslandHoverTimers() {
+      if (islandHoverOpenTimer !== null) { clearTimeout(islandHoverOpenTimer); islandHoverOpenTimer = null; }
+      if (islandHoverCloseTimer !== null) { clearTimeout(islandHoverCloseTimer); islandHoverCloseTimer = null; }
+    }
+    function scheduleIslandHover(key, anchor, delay = ISLAND_HOVER_OPEN_DELAY_MS, pointer = null) {
+      clearIslandHoverTimers();
+      if (!key) return;
+      if (delay <= 0) { setIslandHover({ key, anchor, pointer: pointer || islandHoverPointer, frozen: false }); return; }
+      islandHoverOpenTimer = setTimeout(() => {
+        islandHoverOpenTimer = null;
+        setIslandHover({ key, anchor, pointer: islandHoverPointer, frozen: false });
+      }, delay);
+    }
+    function cancelIslandHover() {
+      clearIslandHoverTimers();
+      if (!islandHover.snap.key) return;
+      islandHoverCloseTimer = setTimeout(() => {
+        islandHoverCloseTimer = null;
+        setIslandHover({ key: '', anchor: null, pointer: null, frozen: false });
+      }, ISLAND_HOVER_GRACE_MS);
+    }
+    function dismissIslandHover() {
+      clearIslandHoverTimers();
+      if (islandHoverRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(islandHoverRaf);
+      islandHoverRaf = 0;
+      islandHoverPending = null;
+      setIslandHover({ key: '', anchor: null, pointer: null, frozen: false });
+    }
+    /** Freeze the current coordinates once the pointer enters the card (or focus moves into it). */
+    function keepIslandHover() {
+      clearIslandHoverTimers();
+      const s = islandHover.snap;
+      if (s.key && !s.frozen) setIslandHover({ key: s.key, anchor: s.anchor, pointer: s.pointer, frozen: true });
+    }
+
+    const justDoneIsland = { ids: Object.freeze({}), listeners: new Set() };
+    function getJustDoneIsland() { return justDoneIsland.ids; }
+    function subscribeJustDoneIsland(fn) { justDoneIsland.listeners.add(fn); return () => justDoneIsland.listeners.delete(fn); }
+    /** Persist a root's `done` flag through mutateStore and track this session's check-offs. */
+    function toggleIslandTaskDone(id, done) {
+      if (!id || !store.snap.state) return null;
+      const next = mutateStore((s) => {
+        const r = locateAcross(s, id);
+        if (r) r.node.done = !!done;
+      });
+      const ids = Object.assign({}, justDoneIsland.ids);
+      if (done) ids[id] = true; else delete ids[id];
+      justDoneIsland.ids = Object.freeze(ids);
+      justDoneIsland.listeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+      return next ? locateAcross(next, id) : null;
+    }
+
+    function islandStatusDotState(status) {
+      if (status === 'running') return 'ongoing';
+      if (status === 'attention') return 'warning';
+      if (status === 'failed') return 'error';
+      return 'done';
+    }
+    function IslandHoverOverlay({ ctx }) {
+      const t = useLocaleTick(ctx);
+      const hover = useSyncExternalStore(subscribeIslandHover, getIslandHover);
+      const snap = useSyncExternalStore(subscribeStore, getSnap);
+      const justDone = useSyncExternalStore(subscribeJustDoneIsland, getJustDoneIsland);
+      const cardRef = useRef(null);
+      const [measuredHeight, setMeasuredHeight] = useState(0);
+      const state = snap.state ? withDevices(snap.state) : null;
+      const key = hover.key || '';
+      const rows = state && key ? onIslandTaskRowsOf(state, key, justDone) : { active: [], done: [] };
+      let workspace = null;
+      if (key && state) {
+        for (const dev of state.devices || []) {
+          for (const proj of dev.projects || []) {
+            if (String(dev.id == null ? '' : dev.id) + '/' + String(proj.id == null ? '' : proj.id) === key) {
+              workspace = { name: workspaceTitleOf(proj, t), icon: proj.icon };
+              break;
+            }
+          }
+          if (workspace) break;
+        }
+      }
+      useEffect(() => {
+        if (!key || typeof window === 'undefined' || typeof document === 'undefined') { setMeasuredHeight(0); return undefined; }
+        const measure = () => {
+          const el = cardRef.current;
+          const h = el && typeof el.offsetHeight === 'number' ? el.offsetHeight : 0;
+          const next = h > 0 ? Math.min(ISLAND_HOVER_MAX_HEIGHT, h) : 0;
+          setMeasuredHeight((prev) => (prev === next ? prev : next));
+        };
+        measure();
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+        if (ro && cardRef.current) ro.observe(cardRef.current);
+        window.addEventListener('resize', measure);
+        return () => { if (ro) ro.disconnect(); window.removeEventListener('resize', measure); };
+      }, [key, rows.active.length, rows.done.length]);
+      useEffect(() => {
+        if (typeof document === 'undefined') return undefined;
+        const onKey = (e) => { if (e.key === 'Escape') dismissIslandHover(); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+      }, []);
+      const viewport = typeof window !== 'undefined'
+        ? { width: window.innerWidth || 0, height: window.innerHeight || 0 }
+        : { width: 0, height: 0 };
+      const placement = key && workspace
+        ? islandHoverPlacementOf(hover.pointer, viewport, ISLAND_HOVER_CARD_WIDTH, measuredHeight || ISLAND_HOVER_MAX_HEIGHT)
+        : null;
+
+      const renderRow = (root, isDone) => {
+        const title = root.title || t('untitled');
+        const status = dshStatus.snap[root.sessionId] || '';
+        const chkLabel = isDone ? t('hoverUncheckTask', { title }) : t('hoverMarkDoneTask', { title });
+        return h('div', { key: root.id, className: 'dsh-todo-hc-row' + (isDone ? ' done' : ''), 'data-task-id': root.id },
+          !isDone ? (UIStateDot
+            ? h(UIStateDot, { state: islandStatusDotState(status), className: 'dsh-todo-hc-dot', 'data-status': status })
+            : h('span', { className: 'dsh-todo-hc-dot-fallback', 'data-status': status, 'aria-hidden': true })) : null,
+          h('button', { type: 'button', className: 'dsh-todo-hc-title',
+            title: t('hoverTitleHint'),
+            onClick: () => { dismissIslandHover(); openAiConv(root); } }, title),
+          UICheckbox
+            ? h(UICheckbox, { checked: isDone, onChange: (next) => toggleIslandTaskDone(root.id, next), label: chkLabel, className: 'dsh-todo-hc-chk' })
+            : h('input', { type: 'checkbox', className: 'dsh-todo-hc-chk-native', checked: isDone, 'aria-label': chkLabel,
+                onChange: (e) => toggleIslandTaskDone(root.id, e.target.checked) })
+        );
+      };
+      const card = key && workspace && placement
+        ? h('div', {
+            className: 'dsh-todo-hc', role: 'region', 'aria-label': t('hoverCardLabel'),
+            ref: cardRef,
+            'data-dsh-todo-hover-card': key,
+            style: { left: placement.left + 'px', top: placement.top + 'px', width: placement.width + 'px',
+              '--dsh-hover-preview-fade': ISLAND_HOVER_PREVIEW_FADE_MS + 'ms' },
+            onPointerEnter: keepIslandHover, onPointerLeave: cancelIslandHover,
+            onFocus: keepIslandHover,
+            onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) cancelIslandHover(); }
+          },
+            h('div', { className: 'dsh-todo-hc-head' },
+              h(WorkspaceIconBadge, { icon: workspace.icon, name: workspace.name }),
+              h('span', { className: 'dsh-todo-hc-wsname', title: workspace.name }, workspace.name),
+              h('span', { className: 'dsh-todo-hc-count' },
+                t('hoverIslandCount', { active: rows.active.length, total: rows.active.length + rows.done.length }))),
+            h('div', { className: 'dsh-todo-hc-sub' },
+              h('span', null, t('hoverScopeHint')), h('span', null, t('hoverActionHint'))),
+            h('div', { className: 'dsh-todo-hc-list' },
+              rows.active.length === 0
+                ? h('div', { className: 'dsh-todo-hc-empty' }, t('hoverEmpty')) : null,
+              rows.active.map((root) => renderRow(root, false)),
+              rows.done.length ? h('div', { className: 'dsh-todo-hc-donehead' },
+                t('hoverJustDone', { count: rows.done.length })) : null,
+              rows.done.map((root) => renderRow(root, true))),
+            h('div', { className: 'dsh-todo-hc-foot' }, t('hoverCoexistHint')))
+        : null;
+      return h(React.Fragment, null,
+        h('style', null, ISLAND_HOVER_CSS),
+        createPortal && typeof document !== 'undefined' ? createPortal(card, document.body) : card
+      );
+    }
+
     // Modeled on the official SessionPanelToggle (dsh-client-ui-session-panel):
     // the same primitive Button size="sm" + Tooltip, aria-expanded, glyph + name + count,
     // and the hairline glow ring when there is pending activity.
@@ -3617,11 +4592,14 @@ ${MULTILINE_CSS}
       const rightOpen = useSyncExternalStore(subscribeRightExpanded, getRightExpanded);
       const snap = useSyncExternalStore(subscribeStore, getSnap);
       const state = snap.state ? withDevices(snap.state) : null;
+      const titleTitles = useSyncExternalStore(subscribeIslandTitles, getIslandTitles);
       // The island shows one `工作区名 N` part per workspace that has any DSH
       // status, where N is that workspace's total count of status-bearing tasks.
       const summary = state ? islandSummaryOf(state, t) : null;
       const parts = summary ? summary.workspaces : [];
       const hasPending = parts.some((p) => p.count > 0);
+      const islandSig = parts.map((p) => p.key + ':' + p.count).join('|');
+      useEffect(() => { syncIslandTitles(parts); }, [islandSig]);
       const active = shown && !rightOpen;
       const label = t('title');
       const onClick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (rightOpen) return; toggleFloat(); };
@@ -3649,10 +4627,45 @@ ${MULTILINE_CSS}
       // The label keeps the official island's 5px gap after the 16px icon.
       const children = [];
       for (const part of parts) {
-        children.push(h(TglCollapse, { key: 'ws-' + part.name, className: 'dsh-todo-tgl-part dsh-todo-tgl-ws', shown: true },
-          h('span', { className: 'dsh-todo-tgl-ws-name', title: part.name }, part.name),
-          h('span', { className: 'dsh-todo-tgl-count', 'aria-hidden': true, style: { '--digits': String(part.count).length } },
-            h('span', null, String(part.count)))
+        // If the count just grew, show the title on this very render (the
+        // effect below records the 3s deadline right after commit) so a new
+        // task never flashes a collapsed title for a frame.
+        const titleShown = (titleTitles.until[part.key] || 0) > Date.now()
+          || part.count > (titleTitles.counts[part.key] || 0);
+        children.push(h('span', {
+          key: 'ws-' + part.key,
+          className: 'dsh-todo-tgl-part dsh-todo-tgl-ws',
+          'data-island-key': part.key,
+          tabIndex: 0,
+          role: 'button',
+          'aria-label': t('hoverIslandLabel', { name: part.name, count: part.count }),
+          onPointerEnter: (e) => {
+            if (e && e.pointerType === 'touch') return;
+            if (e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+              trackIslandHoverPointer(e.clientX, e.clientY, true);
+            }
+            resumeIslandHoverPointer(part.key, e.currentTarget);
+            scheduleIslandHover(part.key, e.currentTarget);
+          },
+          onPointerMove: (e) => {
+            if (!e || e.pointerType === 'touch') return;
+            trackIslandHoverPointer(e.clientX, e.clientY);
+          },
+          onPointerLeave: () => cancelIslandHover(),
+          onFocus: (e) => {
+            const r = e && e.currentTarget && typeof e.currentTarget.getBoundingClientRect === 'function'
+              ? e.currentTarget.getBoundingClientRect() : null;
+            scheduleIslandHover(part.key, e.currentTarget, 0, r ? { x: r.right, y: r.bottom } : islandHoverPointer);
+          },
+          onBlur: () => cancelIslandHover()
+        },
+          h('span', { className: 'dsh-todo-tgl-ws-row' },
+            h(WorkspaceIconBadge, { icon: part.icon, name: part.name }),
+            h(TglCollapse, { className: 'dsh-todo-tgl-ws-title', shown: titleShown },
+              h('span', { className: 'dsh-todo-tgl-ws-name', title: part.name }, part.name)),
+            h('span', { className: 'dsh-todo-tgl-count', 'aria-hidden': true, style: { '--digits': String(part.count).length } },
+              h('span', null, String(part.count)))
+          )
         ));
       }
       children.push(h('span', { key: 'glyph', className: 'dsh-todo-tgl-glyph' },
@@ -3735,7 +4748,9 @@ ${MULTILINE_CSS}
 .dsh-todo-dock *{box-sizing:border-box}
 .dsh-todo-dock button{font-family:inherit}
 .dsh-todo-dock-head{display:flex;align-items:center;gap:8px;min-height:42px;padding:11px 14px 11px 6px;
-  background-image:linear-gradient(to right,var(--dsw-specific-bubble,#eef2ff) 0 var(--p,0%),transparent var(--p,0%));}
+  background-image:linear-gradient(var(--dsw-specific-bubble,#eef2ff),var(--dsw-specific-bubble,#eef2ff));background-repeat:no-repeat;
+  background-size:var(--p,0%) 100%;
+  transition:background-size var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1));}
 .dsh-todo-dock-head.is-done .dsh-todo-dock-title{color:var(--dsw-alias-label-tertiary,#9aa0a8);text-decoration:line-through}
 .dsh-todo-dock-caret{appearance:none;border:0;background:transparent;padding:0;width:19px;height:19px;margin:-4px;flex:none;display:grid;place-items:center;border-radius:5px;cursor:pointer;color:var(--dsw-alias-label-tertiary,#9aa0a8)}
 .dsh-todo-dock-caret:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#1d1d1f)}
@@ -3748,8 +4763,8 @@ ${MULTILINE_CSS}
 .dsh-todo-dock-head.p3 .dsh-todo-dock-check{border-color:var(--dsw-alias-state-error-primary,#ec1313)}
 .dsh-todo-dock-head.p2 .dsh-todo-dock-check{border-color:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .dsh-todo-dock-head.p1 .dsh-todo-dock-check{border-color:var(--dsw-alias-brand-primary,#4176e6)}
-.dsh-todo-dock-title{flex:1;min-width:0;font-size:13px;line-height:20px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-todo-dock-edit{flex:1;min-width:0;width:100%;font:inherit;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary,#1d1d1f);background:var(--dsw-alias-bg-base,#fff);border:0;border-radius:4px;outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:0;padding:0 2px;margin:0}
+.dsh-todo-dock-title{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-todo-dock-edit{flex:1;min-width:0;width:100%;font:inherit;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary,#1d1d1f);background:var(--dsw-alias-bg-base,#fff);border:0;border-radius:4px;outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:0;padding:0 2px;margin:0}
 .dsh-todo-dock-tools{display:inline-grid;align-items:center;justify-items:end;flex:none}
 .dsh-todo-dock-tools>.dsh-todo-dock-icons,.dsh-todo-dock-tools>.dsh-todo-dock-count{grid-area:1/1}
 .dsh-todo-dock-count{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary,#9aa0a8);font-variant-numeric:tabular-nums}
@@ -3767,12 +4782,13 @@ ${MULTILINE_CSS}
 .dsh-todo-dock-icon.is-on{color:var(--dsw-alias-brand-primary,#4176e6);opacity:1}
 .dsh-todo-dock-list{border-top:1px solid var(--dsw-alias-border-l1,#e6e7ea);padding:5px 6px 6px 39px;display:flex;flex-direction:column;gap:1px;max-height:200px;overflow-y:auto}
 .dsh-todo-dock-subrow{display:flex;align-items:center;gap:9px;padding:5px 8px;min-height:28px;cursor:default}
-.dsh-todo-dock-subtitle{flex:1;min-width:0;font-size:12.5px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+.dsh-todo-dock-subtitle{flex:1;min-width:0;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
 .dsh-todo-dock-sub.is-empty .dsh-todo-dock-subtitle{color:var(--dsw-alias-label-tertiary,#9aa0a8)}
 .dsh-todo-dock-sub.is-done .dsh-todo-dock-subtitle{color:var(--dsw-alias-label-tertiary,#9aa0a8);text-decoration:line-through}
-.dsh-todo-dock-sub .dsh-todo-dock-edit{font-size:12.5px;line-height:18px;font-weight:400}
+.dsh-todo-dock-sub .dsh-todo-dock-edit{font-size:14px;line-height:20px;font-weight:400}
 .dsh-todo-dock button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:1px}
 .dsh-todo-dock-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1200;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1d1d1f;color:#fff;font-size:12px;line-height:20px;box-shadow:0 6px 20px rgba(0,0,0,.18);pointer-events:none}
+@media (prefers-reduced-motion:reduce){.dsh-todo-proto *,.dsh-todo-proto *::before,.dsh-todo-proto *::after,.dsh-todo-dock *,.dsh-todo-dock *::before,.dsh-todo-dock *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}
 ${MULTILINE_CSS}
     `;
 
@@ -4538,6 +5554,9 @@ ${MULTILINE_CSS}
     const DOCK_MAX = 360;
     const DOCK_RESERVE = 348;
     const NARROW_MAX = 1108;
+    // The maximized float covers the conversation page body with a 12px inset
+    // (same breathing room as the docked card's top offset).
+    const FLOAT_MAX_INSET = 12;
 
     function readPx(style, name, fallback) {
       const v = parseFloat(style.getPropertyValue(name));
@@ -4619,17 +5638,38 @@ ${MULTILINE_CSS}
         : Math.min(280, ar.width - 16);
       const right = document.documentElement.clientWidth - ar.right + DOCK_EDGE;
       const maxHeight = Math.max(160, bottom - top);
-      return { docked, narrow, top, right, width, maxHeight };
+      // Enlarge-in-place geometry: cover the conversation page body itself
+      // (never the left sidebar or the DSH right sidebar), regardless of
+      // whether the normal card is docked or in narrow overlay mode.
+      const contentRect = content.getBoundingClientRect();
+      const maxWidth = contentRect.width - FLOAT_MAX_INSET * 2;
+      const maxBoxHeight = contentRect.height - FLOAT_MAX_INSET * 2;
+      const maximize = maxWidth > 0 && maxBoxHeight > 0
+        ? {
+          top: contentRect.top + FLOAT_MAX_INSET,
+          left: contentRect.right - contentRect.width + FLOAT_MAX_INSET,
+          width: maxWidth,
+          height: maxBoxHeight
+        }
+        : null;
+      return { docked, narrow, top, right, width, maxHeight, maximize };
     }
 
     function sameLayout(a, b) {
       if (!a || !b) return a === b;
+      const am = a.maximize, bm = b.maximize;
+      const sameMax = am === bm || (!!am && !!bm
+        && Math.abs(am.top - bm.top) < 0.5
+        && Math.abs(am.left - bm.left) < 0.5
+        && Math.abs(am.width - bm.width) < 0.5
+        && Math.abs(am.height - bm.height) < 0.5);
       return a.docked === b.docked
         && a.narrow === b.narrow
         && Math.abs(a.top - b.top) < 0.5
         && Math.abs(a.right - b.right) < 0.5
         && Math.abs(a.width - b.width) < 0.5
-        && Math.abs(a.maxHeight - b.maxHeight) < 0.5;
+        && Math.abs(a.maxHeight - b.maxHeight) < 0.5
+        && sameMax;
     }
 
     function TodoFloat(props) {
@@ -4641,6 +5681,7 @@ ${MULTILINE_CSS}
       const rightOpen = useSyncExternalStore(subscribeRightExpanded, getRightExpanded);
       const conversation = props.usePanelInfo ? props.usePanelInfo((info) => info.activePanelId === null) : true;
       const [layout, setLayout] = useState(null);
+      const [maximized, setMaximized] = useState(false);
       const prevNarrow = useRef(null);
       const prevRight = useRef(null);
 
@@ -4690,8 +5731,23 @@ ${MULTILINE_CSS}
         prevRight.current = rightOpen;
       }, [rightOpen]);
 
+      // Maximizing only changes the float's footprint. Closing the float or
+      // handing over to the DSH right sidebar returns the next float to docked.
+      useEffect(() => {
+        if (!open || rightOpen) setMaximized(false);
+      }, [open, rightOpen]);
+
+      // A maximized float behaves as an in-place overlay: Esc restores the
+      // normal card (it does not close the float).
+      useEffect(() => {
+        if (!maximized) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape') setMaximized(false); };
+        document.addEventListener('keydown', onKey, true);
+        return () => document.removeEventListener('keydown', onKey, true);
+      }, [maximized]);
+
       // overlay: click outside / Esc closes; pointer inside the overlay does not
-      const overlayOpen = !!(open && layout && layout.narrow && conversation && !rightOpen);
+      const overlayOpen = !!(open && layout && layout.narrow && conversation && !rightOpen && !maximized);
       useEffect(() => {
         if (!overlayOpen) return undefined;
         const onDown = (e) => {
@@ -4710,21 +5766,31 @@ ${MULTILINE_CSS}
       }, [overlayOpen]);
 
       if (!open || !conversation || !layout || rightOpen) return null;
-      const style = {
-        top: layout.top + 'px',
-        right: layout.right + 'px',
-        width: layout.width + 'px',
-        maxHeight: layout.maxHeight + 'px',
-        colorScheme: floatSkin
-      };
+      const maxed = !!(maximized && layout.maximize);
+      const style = maxed
+        ? {
+          top: layout.maximize.top + 'px',
+          left: layout.maximize.left + 'px',
+          width: layout.maximize.width + 'px',
+          height: layout.maximize.height + 'px',
+          colorScheme: floatSkin
+        }
+        : {
+          top: layout.top + 'px',
+          right: layout.right + 'px',
+          width: layout.width + 'px',
+          maxHeight: layout.maxHeight + 'px',
+          colorScheme: floatSkin
+        };
       return h('div', {
-        className: 'dsh-todo-float ' + (layout.docked ? 'is-docked' : 'is-overlay'),
+        className: 'dsh-todo-float ' + (maxed ? 'is-docked is-maximized' : layout.docked ? 'is-docked' : 'is-overlay'),
         style,
         role: 'complementary',
         'aria-label': t('heading'),
         'data-dsh-todo-skin': floatSkin,
-        'data-dsh-todo-skin-mode': skinMode
-      }, h(TodoPanel, { ctx, variant: 'float', useTheme: props.useTheme }));
+        'data-dsh-todo-skin-mode': skinMode,
+        'data-dsh-todo-maximized': maxed ? 'true' : undefined
+      }, h(TodoPanel, { ctx, variant: 'float', useTheme: props.useTheme, maximized: maxed, onToggleMaximize: () => setMaximized((v) => !v) }));
     }
 
     // ---------------------------------------------------- main page (PRD §19)
@@ -4751,7 +5817,7 @@ ${MULTILINE_CSS}
     height:56px;flex:none;display:flex;align-items:center;gap:11px;padding:0 24px;
     border-bottom:1px solid var(--border);background:var(--bg);min-width:0;position:relative;
   }
-.dsh-todo-master .main-head .ttl{font-size:14.5px;font-weight:600;letter-spacing:.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
+.dsh-todo-master .main-head .ttl{font-size:20px;line-height:28px;font-weight:700;letter-spacing:.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
 .dsh-todo-master .head-tabs{display:flex;align-items:stretch;gap:15px;height:100%;margin-left:6px}
 .dsh-todo-master .htab{position:relative;display:flex;align-items:center;font-size:12.5px;color:var(--fg-caption)}
 .dsh-todo-master .htab.active{color:var(--accent-strong);font-weight:600}
@@ -4816,7 +5882,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .pane-head{display:flex;align-items:center;gap:10px;padding:17px 17px 11px;flex:none}
 .dsh-todo-master .pane-ico{width:34px;height:34px;flex:none;border-radius:9px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
 .dsh-todo-master .pane-ico svg{width:18px;height:18px}
-.dsh-todo-master .pane-head h2{margin:0;font-size:14px;font-weight:650;line-height:1.3;letter-spacing:.005em}
+.dsh-todo-master .pane-head h2{margin:0;font-size:16px;font-weight:700;line-height:1.3;letter-spacing:.005em}
 .dsh-todo-master .pane-sub{margin:3px 0 0;font-size:11px;line-height:1.45;color:var(--fg-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-todo-master .pane-count{
     margin-left:auto;flex:none;min-width:26px;height:24px;padding:0 8px;border-radius:999px;
@@ -4929,7 +5995,7 @@ ${MULTILINE_CSS}
   }
 .dsh-todo-master .parent-row-top{display:flex;align-items:flex-start;gap:7px}
 .dsh-todo-master .parent-title{
-    flex:1;min-width:0;font-size:13.5px;line-height:1.4;font-weight:550;color:var(--fg);
+    flex:1;min-width:0;font-size:14px;line-height:1.4;font-weight:550;color:var(--fg);
     overflow-wrap:anywhere;transition:color .15s ease;
   }
 .dsh-todo-master .parent-item.is-selected .parent-title{font-weight:650;color:#193a76}
@@ -4944,7 +6010,9 @@ ${MULTILINE_CSS}
 .dsh-todo-master .parent-item.is-done .parent-chev{color:#b8bec8}
 .dsh-todo-master .parent-meta{display:flex;align-items:center;gap:6px;margin-top:6px;min-height:14px;color:#626a77;font-size:10.5px;line-height:1;white-space:nowrap}
 .dsh-todo-master .mini-bar{width:58px;height:4px;flex:none;border-radius:999px;background:#e9ecf1;overflow:hidden}
-.dsh-todo-master .mini-bar i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.dsh-todo-master .mini-bar i{display:block;height:100%;border-radius:inherit;background:var(--accent);
+    transition:width var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1)),
+      background-color var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1))}
 .dsh-todo-master .parent-item.is-done .mini-bar i{background:#aeb6c2}
 .dsh-todo-master .pmeta-count{font-variant-numeric:tabular-nums;letter-spacing:.005em}
 .dsh-todo-master .pmeta-due{
@@ -4996,7 +6064,7 @@ ${MULTILINE_CSS}
     background:var(--accent-soft);color:var(--accent);flex:none;
   }
 .dsh-todo-master .child-head .head-ico svg{width:16px;height:16px}
-.dsh-todo-master .child-head h3{margin:0;font-size:12.5px;font-weight:650;line-height:1.3;white-space:nowrap;flex:none}
+.dsh-todo-master .child-head h3{margin:0;font-size:16px;font-weight:700;line-height:1.3;white-space:nowrap;flex:none}
 .dsh-todo-master .child-context{
     min-width:0;font-size:11.5px;color:var(--fg-caption);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -5022,7 +6090,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .child-empty > *{position:relative}
 .dsh-todo-master .empty-art{width:280px;max-width:100%;margin-bottom:14px;filter:drop-shadow(0 10px 18px rgba(28,48,88,.06))}
 .dsh-todo-master .empty-art svg{display:block;width:100%;height:auto}
-.dsh-todo-master .empty-title{margin:0 0 8px;font-size:19px;font-weight:650;letter-spacing:-.01em;color:var(--fg)}
+.dsh-todo-master .empty-title{margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-.01em;color:var(--fg)}
 .dsh-todo-master .empty-copy{margin:0;max-width:335px;font-size:12.5px;line-height:1.72;color:var(--fg-secondary);text-align:center}
 .dsh-todo-master .empty-tips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:22px}
 .dsh-todo-master .tip-chip{
@@ -5044,7 +6112,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .detail-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
 .dsh-todo-master .detail-heading{min-width:0}
 .dsh-todo-master .detail-title{
-    margin:0 0 8px;font-size:19px;font-weight:650;line-height:1.38;letter-spacing:-.012em;
+    margin:0 0 8px;font-size:22px;font-weight:700;line-height:1.38;letter-spacing:-.012em;
     color:var(--fg);overflow-wrap:anywhere;
   }
 .dsh-todo-master .detail-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:23px}
@@ -5061,18 +6129,23 @@ ${MULTILINE_CSS}
 .dsh-todo-master .ring-wrap{flex:none;position:relative;width:54px;height:54px;display:grid;place-items:center}
 .dsh-todo-master .ring-wrap svg{width:54px;height:54px;display:block}
 .dsh-todo-master .ring-bg{fill:none;stroke:#edf0f4;stroke-width:4.5}
-.dsh-todo-master .ring-fg{fill:none;stroke:var(--accent);stroke-width:4.5;stroke-linecap:round}
+.dsh-todo-master .ring-fg{fill:none;stroke:var(--accent);stroke-width:4.5;stroke-linecap:round;
+    transition:stroke-dasharray var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1)),
+      stroke var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1)),
+      opacity .12s linear}
 .dsh-todo-master .ring-fg.all-done{stroke:#16a34a}
 .dsh-todo-master .ring-val{position:absolute;font-size:11.5px;font-weight:650;color:var(--fg);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .dsh-todo-master .bar-track{height:6px;border-radius:999px;background:#edf0f4;overflow:hidden;margin-top:15px}
-.dsh-todo-master .bar-fill{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.dsh-todo-master .bar-fill{display:block;height:100%;border-radius:inherit;background:var(--accent);
+    transition:width var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1)),
+      background-color var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1))}
 .dsh-todo-master .bar-fill.all-done{background:#16a34a}
 .dsh-todo-master .bar-meta{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:7px;font-size:11.5px;line-height:1.4;color:#626a77}
 .dsh-todo-master .bar-meta b{color:var(--fg-secondary);font-weight:600;font-variant-numeric:tabular-nums}
 .dsh-todo-master .bar-meta span:last-child{white-space:nowrap;color:#626a77}
 .dsh-todo-master .sub-list-head{
     display:flex;align-items:center;gap:6px;margin:16px 4px 6px;
-    font-size:11.5px;color:#6f7784;font-weight:550;
+    font-size:13px;color:#6f7784;font-weight:650;
   }
 .dsh-todo-master .sub-list-head .count{
     min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:grid;place-items:center;
@@ -5100,7 +6173,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .subtask-row.is-done .sub-check .sbox svg{opacity:1;transform:scale(1)}
 .dsh-todo-master .subtask-row.is-done .sub-check:hover .sbox{background:#646c79;border-color:#646c79}
 .dsh-todo-master .sub-title{
-    flex:1;min-width:0;padding-top:4px;font-size:13px;line-height:1.5;color:var(--fg);
+    flex:1;min-width:0;padding-top:4px;font-size:14px;line-height:1.5;color:var(--fg);
     overflow-wrap:anywhere;transition:color .15s ease;
   }
 .dsh-todo-master .subtask-row.is-done .sub-title{color:#646b77}
@@ -5179,19 +6252,19 @@ ${MULTILINE_CSS}
 .dsh-todo-master .window{height:calc(100vh - 80px);min-height:0}
 .dsh-todo-master .pane-head{padding:12px 16px 8px}
 .dsh-todo-master .pane-ico{width:30px;height:30px}
-.dsh-todo-master .pane-head h2{font-size:13.5px}
+.dsh-todo-master .pane-head h2{font-size:15px}
 .dsh-todo-master .pane-sub{font-size:10.5px;margin-top:2px}
 .dsh-todo-master .parent-pane > .add-form{margin:0 12px}
 .dsh-todo-master .add-form{height:36px}
 .dsh-todo-master .filter-tabs{margin:8px 12px 4px;height:32px}
 .dsh-todo-master .parent-list{padding:2px 8px 8px 10px;gap:2px}
 .dsh-todo-master .parent-item{padding:7px 8px 7px 3px}
-.dsh-todo-master .parent-title{font-size:13px}
+.dsh-todo-master .parent-title{font-size:14px}
 .dsh-todo-master .parent-meta{margin-top:4px}
 .dsh-todo-master .parent-chev{height:17px}
 .dsh-todo-master .child-head{height:46px}
 .dsh-todo-master .detail-body{padding:15px 22px 12px}
-.dsh-todo-master .detail-title{font-size:18px;margin-bottom:6px}
+.dsh-todo-master .detail-title{font-size:20px;margin-bottom:6px}
 .dsh-todo-master .ring-wrap,.dsh-todo-master .ring-wrap svg{width:48px;height:48px}
 .dsh-todo-master .ring-val{font-size:10.5px}
 .dsh-todo-master .bar-track{margin-top:10px}
@@ -5199,7 +6272,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .sub-list-head{margin:11px 4px 4px}
 .dsh-todo-master .subtask-row{padding:4px 5px 4px 2px}
 .dsh-todo-master .sub-check{width:26px;height:26px}
-.dsh-todo-master .sub-title{padding-top:3px;font-size:12.8px}
+.dsh-todo-master .sub-title{padding-top:3px;font-size:14px}
 .dsh-todo-master .sub-del{width:26px;height:26px}
 .dsh-todo-master .detail-foot{margin-top:8px;padding-top:7px}}
 @media (prefers-reduced-motion:reduce){.dsh-todo-master *,.dsh-todo-master *::before,.dsh-todo-master *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}
@@ -5274,6 +6347,14 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .settings-switch.on .settings-switch-thumb{transform:translateX(16px);background:var(--on-accent)}
 .dsh-todo-proto .settings-foot{display:flex;align-items:center;gap:10px;padding:12px 18px 16px;border-top:1px solid var(--border)}
 .dsh-todo-proto .settings-note{flex:1;min-width:0;font-size:10.5px;line-height:1.5;color:var(--fg-caption)}
+.dsh-todo-proto .settings-version-row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.dsh-todo-proto .settings-version-current{font-size:12px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.dsh-todo-proto .settings-update-status{flex:1;min-width:0;font-size:11.5px;line-height:1.5;color:var(--fg-secondary)}
+.dsh-todo-proto .settings-update-status.has-update{color:var(--accent);font-weight:600}
+.dsh-todo-proto .settings-update-status.is-error{color:var(--danger)}
+.dsh-todo-proto .settings-update-actions{display:flex;gap:8px;margin-top:10px}
+.dsh-todo-proto .settings-update-actions .conv-btn{min-height:30px;padding:0 12px;font-size:11.5px}
+.dsh-todo-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* Dark skin for the main page (PRD §21.4): todo-local token remap + dark overrides for fixed light utility colors. */
 .dsh-todo-master[data-dsh-todo-skin="dark"]{
@@ -5473,10 +6554,16 @@ ${MULTILINE_CSS}
       },
         svg({ viewBox: '0 0 54 54', 'aria-hidden': true },
           h('circle', { className: 'ring-bg', cx: 27, cy: 27, r: 23 }),
-          pct > 0 ? h('circle', {
+          // Always mounted so the arc can grow from / shrink to zero with the
+          // same CSS transition; an empty ring is invisible (no 0-length dot).
+          h('circle', {
             className: 'ring-fg' + (allDone ? ' all-done' : ''), cx: 27, cy: 27, r: 23,
-            strokeDasharray: dash.toFixed(2) + ' ' + circumference.toFixed(2), transform: 'rotate(-90 27 27)'
-          }) : null),
+            style: {
+              strokeDasharray: dash.toFixed(2) + ' ' + circumference.toFixed(2),
+              opacity: pct > 0 ? 1 : 0
+            },
+            transform: 'rotate(-90 27 27)'
+          })),
         h('span', { className: 'ring-val' }, pct + '%'));
     }
 
@@ -5487,6 +6574,7 @@ ${MULTILINE_CSS}
       const dshScheme = useDshSkinScheme(props.useTheme);
       const masterSkin = resolveSkinColor(skinMode, dshScheme);
       const snap = useSyncExternalStore(subscribeStore, getSnap);
+      const updateSnap = useSyncExternalStore(subscribeUpdate, getUpdateSnap);
 
       // Every hook is declared before any value derived from them (no TDZ).
       const [parentDraft, setParentDraft] = useState('');
@@ -5510,6 +6598,7 @@ ${MULTILINE_CSS}
       const [alertId, setAlertId] = useState(null);
       const [clearOpen, setClearOpen] = useState(false);
       const [settingsOpen, setSettingsOpen] = useState(false);
+      const [iconDialog, setIconDialog] = useState(null);
       const [undo, setUndo] = useState(null);
       const [, setUndoTick] = useState(0);
       const [smartHint, setSmartHint] = useState(null);
@@ -5521,6 +6610,7 @@ ${MULTILINE_CSS}
       const deviceButtonRef = useRef(null);
       const settingsBtnRef = useRef(null);
       const settingsOpenedRef = useRef(false);
+      const iconReturnRef = useRef(null);
       const pendingRef = useRef(null);
       const stateRef = useRef(null);
       const dragRef = useRef(null);
@@ -5536,6 +6626,9 @@ ${MULTILINE_CSS}
         setToast(text);
         toastTimer.current = setTimeout(() => setToast(''), 1900);
       }, []);
+      // Opening the settings dialog acknowledges the sidebar red dot; the
+      // available version stays visible inside the dialog for one-click update.
+      useEffect(() => { if (settingsOpen) markUpdateSeen(); }, [settingsOpen]);
 
       const state = withDevices(snap.state);
       // Same persisted auto-link switch as the floating card / right sidebar.
@@ -5572,6 +6665,14 @@ ${MULTILINE_CSS}
         clearTimeout(toastTimer.current); clearTimeout(draftTimer.current); clearTimeout(clickTimer.current);
         if (document.body && document.body.classList) document.body.classList.remove('dsh-todo-dragging');
       }, []);
+      useEffect(() => {
+        if (iconDialog) return undefined;
+        const el = iconReturnRef.current;
+        if (!el) return undefined;
+        iconReturnRef.current = null;
+        try { if (typeof el.focus === 'function' && el.isConnected !== false) el.focus({ preventScroll: true }); } catch { /* ignore */ }
+        return undefined;
+      }, [iconDialog]);
 
       useEffect(() => {
         const tick = () => {
@@ -5656,7 +6757,7 @@ ${MULTILINE_CSS}
         const loc = state ? locateAcross(state, targetId) : null;
         if (loc && (loc.proj.id !== state.activeProjectId || loc.dev.id !== state.activeDeviceId)) {
           mutate((s) => { s.activeDeviceId = loc.dev.id; s.activeProjectId = loc.proj.id; });
-          showToast(t('workspaceSwitchedInline', { name: workspaceDisplayTitle(loc.proj.name, t) }));
+          showToast(t('workspaceSwitchedInline', { name: workspaceTitleOf(loc.proj, t) }));
         }
         expandRelated(targetId);
         mutate((s) => { const r = locateAcross(s, targetId); if (r) markReadObj(r.node); });
@@ -6143,7 +7244,14 @@ ${MULTILINE_CSS}
         if (!pr || pr.id === (project && project.id)) return;
         setSelectedId(null); setFilter('all'); setParentDraft(''); setSubDraft('');
         mutate((s) => { s.activeProjectId = pr.id; });
-        showToast(t('workspaceSwitched', { name: workspaceDisplayTitle(pr.name, t) }));
+        showToast(t('workspaceSwitched', { name: workspaceTitleOf(pr, t) }));
+      }
+
+      function openWorkspaceIconDialog(pr, e) {
+        if (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
+        if (!device || !pr) return;
+        iconReturnRef.current = (e && e.currentTarget) || null;
+        setIconDialog({ deviceId: device.id, projectId: pr.id });
       }
 
       function addWorkspace() {
@@ -6158,7 +7266,7 @@ ${MULTILINE_CSS}
           d.projects.push(pr);
           s.activeProjectId = pr.id;
         });
-        showToast(t('mdWorkspaceAdded', { name: workspaceDisplayTitle(pr.name, t) }));
+        showToast(t('mdWorkspaceAdded', { name: workspaceTitleOf(pr, t) }));
       }
 
       function addParent() {
@@ -6485,7 +7593,10 @@ ${MULTILINE_CSS}
         const rightText = !st.total ? t('mdNoSub') : (complete ? t('mdAllDone') : t('mdRemain', { n: st.total - st.done }));
         const directSubs = Array.isArray(selected.subs) ? selected.subs : [];
         const sum = selected.shared ? summaryOf([selected]) : null;
-        return h('div', { className: 'child-detail' },
+        // Key by parent: switching parent mounts a fresh detail pane (no bar
+        // sweeping from the previous parent's percentage). Toggling a subtask
+        // keeps the same node, so the width transition plays on the same node.
+        return h('div', { className: 'child-detail', key: 'detail-' + selected.id },
           h('div', { className: 'detail-body' },
             h('div', { className: 'detail-hero' },
               h('div', { className: 'detail-heading' },
@@ -6529,7 +7640,7 @@ ${MULTILINE_CSS}
       const toolbar = h('header', { className: 'main-head' },
         h('div', { className: 'ttl' }, t('title')),
         h('span', { className: 'head-divider', 'aria-hidden': true }),
-        h('span', { className: 'workspace-label' }, project ? workspaceDisplayTitle(project.name, t) : ''),
+        h('span', { className: 'workspace-label' }, project ? workspaceTitleOf(project, t) : ''),
         h('div', { className: 'device-wrap' },
           h('button', {
             ref: deviceButtonRef,
@@ -6596,11 +7707,12 @@ ${MULTILINE_CSS}
         h('div', { className: 'ws-tabs', ref: wsRef, role: 'tablist', 'aria-label': t('mdWorkspaceTabs') },
           projects.map((pr) => {
             const active = pr.id === (project && project.id);
-            const label = workspaceDisplayTitle(pr.name, t);
+            const label = workspaceTitleOf(pr, t);
             return h('button', {
               key: pr.id, type: 'button', role: 'tab', 'aria-selected': active ? 'true' : 'false',
               className: 'ws-tab' + (active ? ' is-active' : ''), title: label,
-              onClick: () => switchProjectBy(pr)
+              onClick: () => switchProjectBy(pr),
+              onContextMenu: (e) => openWorkspaceIconDialog(pr, e), 'aria-haspopup': 'dialog', 'data-ws-tab': pr.id
             }, h('span', { className: 'ws-tab-name' }, label), h('span', { className: 'ws-tab-count' }, String((pr.roots || []).length)));
           })),
         h('button', {
@@ -6656,6 +7768,12 @@ ${MULTILINE_CSS}
 
       // ------------------------------------------------ shared product overlays
       const dialogList = [];
+      if (iconDialog) {
+        dialogList.push(h(WorkspaceIconDialog, {
+          key: 'ws-icon', deviceId: iconDialog.deviceId, projectId: iconDialog.projectId, t,
+          onClose: () => setIconDialog(null), onToast: showToast
+        }));
+      }
       if (convNode) {
         const msgs = Array.isArray(convNode.conv) ? convNode.conv : [];
         const convSubs = leavesOf(convNode);
@@ -6774,6 +7892,24 @@ ${MULTILINE_CSS}
           ['light', 'skinLight', SkinSunIcon],
           ['dark', 'skinDark', SkinMoonIcon]
         ];
+        const currentVersion = (snap.meta && snap.meta.version) || '0.0.0';
+        let updateStatus = '';
+        let updateStatusClass = '';
+        if (updateSnap.phase === 'checking') updateStatus = t('checking');
+        else if (updateSnap.phase === 'updating') updateStatus = t('updating');
+        else if (updateSnap.kind === 'local') updateStatus = t('localInstall');
+        else if (updateSnap.kind === 'latest') updateStatus = t('upToDate');
+        else if (updateSnap.kind === 'available') {
+          updateStatus = updateSnap.version && updateSnap.version.version ? t('foundUpdate', { v: updateSnap.version.version }) : '';
+          updateStatusClass = ' has-update';
+        } else if (updateSnap.kind === 'need-newer-dsh') {
+          updateStatus = updateSnap.version && updateSnap.version.version ? t('needNewerDsh', { v: updateSnap.version.version }) : '';
+          updateStatusClass = ' is-error';
+        } else if (updateSnap.kind === 'none-eligible') updateStatus = t('noneEligible', { n: updateSnap.count });
+        else if (updateSnap.kind === 'updated') updateStatus = updateSnap.version && updateSnap.version.version ? t('updateOk', { v: updateSnap.version.version }) : '';
+        else if (updateSnap.kind === 'update-failed') { updateStatus = t('updateFailed', { message: updateSnap.error || '' }); updateStatusClass = ' is-error'; }
+        else if (updateSnap.kind === 'refused') { updateStatus = t('refused', { reason: updateSnap.reason || '' }); updateStatusClass = ' is-error'; }
+        const canUpdate = updateSnap.kind === 'available' && updateSnap.version && updateSnap.version.version;
         dialogList.push(h('div', { key: 'settings', id: 'settingsDialog', className: 'modal-mask open', onClick: (e) => { if (e.target === e.currentTarget) setSettingsOpen(false); } },
           h('div', { className: 'modal settings-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('settings') },
             h('div', { className: 'modal-head' },
@@ -6798,7 +7934,24 @@ ${MULTILINE_CSS}
                   id: 'settingsAutoLinkSwitch', 'aria-checked': !state || state.autoLink !== false ? 'true' : 'false',
                   'aria-label': t('autoLink'), title: t('autoLink'),
                   onClick: () => setAutoLink(!state || state.autoLink === false)
-                }, h('span', { className: 'settings-switch-thumb', 'aria-hidden': true })))),
+                }, h('span', { className: 'settings-switch-thumb', 'aria-hidden': true }))),
+              // `settingsVersionSection` belongs inside `settings-body` so it inherits the 18px side padding.
+              h('section', { className: 'settings-section', id: 'settingsVersionSection' },
+                h('div', { className: 'settings-label' }, t('settingsVersion')),
+                h('div', { className: 'settings-version-row' },
+                  h('span', { className: 'settings-version-current', id: 'settingsCurrentVersion' }, t('version', { v: currentVersion })),
+                  updateStatus ? h('span', { className: 'settings-update-status' + updateStatusClass, id: 'settingsUpdateStatus', role: 'status' }, updateStatus) : null),
+                h('div', { className: 'settings-update-actions' },
+                  h('button', {
+                    type: 'button', className: 'conv-btn', id: 'settingsCheckUpdateBtn',
+                    disabled: updateSnap.phase === 'checking' || updateSnap.phase === 'updating',
+                    onClick: () => { void checkForUpdates(); }
+                  }, t('checkUpdate')),
+                  canUpdate ? h('button', {
+                    type: 'button', className: 'conv-btn primary', id: 'settingsUpdateBtn',
+                    disabled: updateSnap.phase === 'updating',
+                    onClick: () => { void applyUpdate(); }
+                  }, t('updateTo', { v: updateSnap.version.version })) : null))),
             h('div', { className: 'settings-foot' },
               h('span', { className: 'settings-note' }, t('settingsDesc')),
               h('button', { type: 'button', className: 'conv-btn primary', id: 'settingsDoneBtn', onClick: () => setSettingsOpen(false) }, t('settingsDone'))))));
@@ -6849,9 +8002,18 @@ ${MULTILINE_CSS}
       ctx.slots.inject('sidebar.panellist', () =>
         ctx.slots.register(
           { name: 'sidebar.panellist', id: PANEL_ID, order: 30, locale: NS, label: () => t('title') },
-          TodoIcon
+          (slotProps) => h(TodoNavIcon, Object.assign({ ctx }, slotProps))
         )
       );
+      // Official aria-describedby seat for the panel button: describes the
+      // update dot to assistive technology without disturbing the row layout.
+      ctx.slots.inject('sidebar.panellist.trailing', () =>
+        ctx.slots.register(
+          { name: 'sidebar.panellist.trailing', id: PANEL_ID, locale: NS },
+          (slotProps) => h(TodoNavUpdateLabel, Object.assign({ ctx }, slotProps))
+        )
+      );
+      startUpdateChecks(ctx);
 
       ctx.slots.inject('main', () =>
         ctx.slots.register(
@@ -6913,6 +8075,15 @@ ${MULTILINE_CSS}
         )
       );
 
+      // One extra floating window per hovered workspace island segment; lives in
+      // shell.overlay so it mounts exactly once and coexists with TodoFloat.
+      ctx.slots.inject('shell.overlay', () =>
+        ctx.slots.register(
+          { name: 'shell.overlay', id: PANEL_ID + '-island-hover', order: 2, locale: NS },
+          (slotProps) => h(IslandHoverOverlay, Object.assign({ ctx }, slotProps))
+        )
+      );
+
       // Official DSH Modal + native embedded conversation for task clicks.
       // Declaring a session-scoped child gives this shell.overlay entry the
       // framework's SessionProvider; the dialog retains the task's DSH Session
@@ -6941,7 +8112,10 @@ ${MULTILINE_CSS}
           if (!ws || !ws.list) return undefined;
           const publish = () => {
             const snap = ws.list.getSnapshot();
-            setAiConvWorkspaces((snap && snap.items) || []);
+            const items = (snap && snap.items) || [];
+            setAiConvWorkspaces(items);
+            setOfficialWorkspaces(items);
+            syncOfficialWorkspaceNames(items);
           };
           publish();
           return ws.list.subscribe(publish);
@@ -6978,12 +8152,27 @@ ${MULTILINE_CSS}
       __test: { applyDrop, findPath, subtreeHas, statsOf, childStats, cyclePrio, clone, TodoPanel, TodoMasterDetail, TodoFloat, TodoDock, SkinSwitch, zh, en, floatDockMode, measureFloatLayout, _store: store,
         deriveDshStatus, setDshStatuses, getDshStatusSnap, subscribeDshStatus, withDshStatus, islandSummaryOf, BlankSessionTodoToggle,
         findSessionTask, dockSubsOf, isNewSessionPage, openAiConv, closeAiConv, getAiConvRequest, setAiConvWorkspaces, aiConvWorkspaceIdFor, aiConvSessionHasSent, TodoAiConvDialog, AiConvEmbedded,
-        workspaceDisplayTitle, DEFAULT_WORKSPACE_DIRECTORY,
+        workspaceDisplayTitle, workspaceTitleOf, officialWorkspaceFor,
+        getOfficialWorkspaces, setOfficialWorkspaces, subscribeOfficialWorkspaces,
+        DEFAULT_WORKSPACE_DIRECTORY,
         summaryOf, ringSegments, hasUnreadOf, leafUnread, leavesOf, parseDateText, nextRepeatAt, alignWeeklyDays, subStatsOf,
         wsScrollFlags, filterRoots, masterOverview, trashKindOf, trashTitleOf, trashParentTitleOf, clampRestoreIndex,
         restoreEntryInProject, isEditableEscTarget,
         SKIN_KEY, SKIN_MODES, normalizeSkinMode, readStoredSkinMode, getSkinMode, setSkinMode, subscribeSkinMode,
-        resolveSkinColor, nextSkinMode, skinLabelText, skinModeText, skinSwitchName, useDshSkinScheme }
+        resolveSkinColor, nextSkinMode, skinLabelText, skinModeText, skinSwitchName, useDshSkinScheme,
+        sanitizeWorkspaceIcon, workspaceIconLetter, advanceIslandTitles, ISLAND_TITLE_HOLD_MS,
+        getIslandTitles, subscribeIslandTitles, syncIslandTitles, WorkspaceIconDialog, WorkspaceIconBadge,
+        findWorkspaceById, workspaceIconFromImage, readWorkspaceIconFile,
+        islandTasksOf, onIslandTaskRowsOf, islandHoverPlacementOf,
+        ISLAND_HOVER_OPEN_DELAY_MS, ISLAND_HOVER_GRACE_MS, ISLAND_HOVER_CARD_WIDTH, ISLAND_HOVER_MAX_HEIGHT, ISLAND_HOVER_PREVIEW_FADE_MS,
+        ISLAND_HOVER_CSS,
+        getIslandHover, subscribeIslandHover, scheduleIslandHover, cancelIslandHover, dismissIslandHover, keepIslandHover,
+        trackIslandHoverPointer, resumeIslandHoverPointer,
+        getJustDoneIsland, subscribeJustDoneIsland, toggleIslandTaskDone,
+        islandStatusDotState, IslandHoverOverlay, TodoHeaderButton,
+        getUpdateSnap, subscribeUpdate, setUpdateSnap, hasUpdateDot, markUpdateSeen,
+        checkForUpdates, applyUpdate, startUpdateChecks, TodoNavIcon, TodoNavUpdateLabel,
+        UPDATE_INITIAL_DELAY_MS, UPDATE_CHECK_INTERVAL_MS }
     };
   }
 });

@@ -5,5 +5,5 @@
       # Loader activation the Node half can start before webServer exists;
       # declaring the dependency here makes Loader wait, avoiding the race
       # that left the route unregistered (client saw HTTP 404).
-      inject: [webServer, timer, sessions, workspaceRegistry, llm, agentDefaultModel]
+      inject: [webServer, timer, sessions, workspaceRegistry, llm, agentDefaultModel, tools]
       config: {}

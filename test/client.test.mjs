@@ -285,6 +285,90 @@ test('float falls back to the composer seat measurement when the composer card i
   } finally { dom.restore(); }
 });
 
+test('maximized float covers the conversation page body with the same 12px inset (not the right sidebar)', () => {
+  const { measureFloatLayout } = mod.__test;
+  const dom = installFloatDom({ withAside: true, gutterWidth: 400 });
+  try {
+    const layout = measureFloatLayout();
+    assert.deepEqual(plain(layout.maximize), { top: 72, left: 112, width: 1276, height: 676 },
+      'top/left + 12px inset from the [data-conversation-content] rect; 1300x700 → 1276x676');
+    assert.equal(layout.maximize.right, undefined, 'enlarging uses left/width, never the docked right offset');
+  } finally { dom.restore(); }
+});
+
+test('float header adds the DSH fullscreen maximize toggle and uses the DSH panel glyph for both sidebar actions', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.match(src, /const UIPanelLeftOutlineRegular = __ui\.IconPanelLeftOutlineRegular \|\| null/,
+    'the right-sidebar icon reuses DSH ui-primitives panel-left-outline');
+  assert.ok(src.includes('M2.33203 10.4054V13.1681') && src.includes('M9 2.5V6C9 6.26522'),
+    'the fullscreen / exit-fullscreen paths are the DSH right-sidebar PanelChrome glyphs');
+
+  let d = null;
+  vm.runInNewContext(src, { window: { __ModuleLoader__: { load(x) { d = x; } } }, setInterval, clearInterval, setTimeout, clearTimeout, queueMicrotask });
+  const flatten = (node, out = []) => {
+    if (node == null || node === false) return out;
+    if (Array.isArray(node)) { node.forEach((n) => flatten(n, out)); return out; }
+    if (typeof node === 'object') { out.push(node); flatten(node.children || [], out); }
+    return out;
+  };
+  const render = (variant, extraProps = {}) => {
+    const values = [];
+    let idx = 0;
+    const ReactStub = {
+      createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity) }; },
+      useReducer(_, initial) { idx++; return [initial, () => {}]; },
+      useState(initial) { const i = idx++; if (!(i in values)) values[i] = typeof initial === 'function' ? initial() : initial; return [values[i], () => {}]; },
+      useRef(initial) { const i = idx++; if (!(i in values)) values[i] = { current: initial }; return values[i]; },
+      useCallback(fn) { idx++; return fn; },
+      useEffect() { idx++; },
+      useSyncExternalStore(_, getSnapshot) { idx++; return getSnapshot(); }
+    };
+    const m = d.factory((name) => (name === 'react' ? ReactStub : {}));
+    m.__test._store.snap = { state: productState(), meta: null, error: '', saveError: '', loaded: true };
+    const tree = m.__test.TodoPanel(Object.assign({ ctx: { locale: { subscribe: () => () => {}, bind: () => (key) => key } }, variant }, extraProps));
+    return flatten(tree);
+  };
+  const byId = (nodes, id) => nodes.find((n) => n && n.props && n.props.id === id);
+
+  let calls = 0;
+  const floatNodes = render('float', { maximized: false, onToggleMaximize: () => { calls++; } });
+  const maxBtn = byId(floatNodes, 'ftMaximize');
+  assert.ok(maxBtn, 'the float header has the new maximize toggle');
+  assert.equal(maxBtn.props.title, '放大待办浮窗');
+  assert.equal(maxBtn.props['aria-label'], '放大待办浮窗');
+  assert.equal(maxBtn.props['aria-pressed'], false);
+  const maxFull = maxBtn.children.find((c) => c && typeof c.type === 'function');
+  assert.equal(maxFull && maxFull.type.name, 'FloatFullscreenGlyph', 'collapsed state uses the DSH fullscreen glyph');
+  maxBtn.props.onClick();
+  assert.equal(calls, 1, 'the toggle calls the float maximize callback');
+  const addIdx = floatNodes.findIndex((n) => n && n.props && n.props.id === 'addProjectBtn');
+  const maxIdx = floatNodes.indexOf(maxBtn);
+  const expandAll = byId(floatNodes, 'ftExpandAll');
+  assert.ok(addIdx >= 0 && addIdx < maxIdx && maxIdx < floatNodes.indexOf(expandAll),
+    'new max toggle sits after addProject and before 展开完整侧边栏');
+  assert.equal(expandAll.props.title, '展开完整侧边栏');
+  const floatSidebarIcon = expandAll.children.find((c) => c && typeof c.type === 'function');
+  assert.equal(floatSidebarIcon && floatSidebarIcon.type.name, 'PanelLeftGlyph',
+    'the float "open full sidebar" action uses the DSH sidebar glyph, not the old corner arrows');
+
+  const maxNodes = render('float', { maximized: true, onToggleMaximize: () => {} });
+  const restoreBtn = byId(maxNodes, 'ftMaximize');
+  assert.equal(restoreBtn.props.title, '还原待办浮窗');
+  assert.equal(restoreBtn.props['aria-label'], '还原待办浮窗');
+  assert.equal(restoreBtn.props['aria-pressed'], true);
+  const restoreIcon = restoreBtn.children.find((c) => c && typeof c.type === 'function');
+  assert.equal(restoreIcon && restoreIcon.type.name, 'FloatExitFullscreenGlyph', 'enlarged state shows DSH exit-fullscreen glyph');
+
+  const panelNodes = render('panel');
+  assert.equal(byId(panelNodes, 'ftMaximize'), undefined, 'maximizing is a float-only action, never in the right sidebar');
+  assert.equal(byId(panelNodes, 'ftExpandAll'), undefined);
+  const collapse = byId(panelNodes, 'rpCollapseBtn');
+  assert.ok(collapse, 'the right sidebar keeps its 收起侧边栏 action');
+  const panelSidebarIcon = collapse.children.find((c) => c && typeof c.type === 'function');
+  assert.equal(panelSidebarIcon && panelSidebarIcon.type.name, 'PanelLeftGlyph',
+    'right sidebar icon now uses the DSH sidebar glyph style');
+});
+
 test('float frame stays fixed while the todo content scrolls inside it', () => {
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   const shell = src.match(/\.dsh-todo-float\{[^}]*position:fixed[^}]*\}/);
@@ -611,8 +695,8 @@ test('default workspace label mirrors DSH workspaceDisplayTitle instead of the r
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   assert.match(src, /localized = t\('workspace\.defaultName'\)/,
     'reuses the DSH common locale key (same key WorkspaceBrowser reads)');
-  assert.equal((src.match(/workspaceDisplayTitle\(/g) || []).length >= 8, true,
-    'tabs, header label and switch toasts all go through the display helper');
+  assert.equal((src.match(/workspaceTitleOf\(/g) || []).length >= 10, true,
+    'tabs, header label and switch toasts all go through the authoritative-title display helper');
 });
 
 test('master/detail tab + header show 默认工作区 for the DSH default workspace, stored title untouched', () => {
@@ -855,7 +939,7 @@ test('master/detail visual 1:1: prototype-scoped CSS tokens, layout, empty state
   assert.match(src, /\.dsh-todo-master \.child-empty::before\{[\s\S]{0,220}radial-gradient\(rgba\(23,32,51,\.085\)/);
   assert.match(src, /\.dsh-todo-master \.empty-art\{width:280px/);
   assert.match(src, /\.dsh-todo-master \.detail-body\{[\s\S]{0,180}padding:20px 24px 16px/);
-  assert.match(src, /\.dsh-todo-master \.detail-title\{[\s\S]{0,140}font-size:19px/);
+  assert.match(src, /\.dsh-todo-master \.detail-title\{[\s\S]{0,140}font-size:22px/);
   assert.match(src, /\.dsh-todo-master \.ring-wrap\{[\s\S]{0,120}width:54px;height:54px/);
   assert.match(src, /\.dsh-todo-master \.toast\{[\s\S]{0,180}bottom:18px[\s\S]{0,260}background:#1e2127/);
   assert.match(src, /@media \(max-width:1180px\)[\s\S]{0,500}\.parent-pane\{flex-basis:326px\}/);
@@ -1039,6 +1123,80 @@ function makeMasterHarness(seed) {
     windowListeners: winListeners, documentListeners: docListeners, timers,
     fireWindow(type, event) { for (const fn of (winListeners.get(type) || []).slice()) fn(event); },
     reminderTick() { const e = [...timers.values()].find((x) => x.interval && x.ms === 1000); assert.ok(e, 'reminder interval was registered'); return e.fn(); }
+  };
+}
+
+// A small hook runtime for the workspace-icon dialog in isolation. It renders
+// the real component against the real shared store (no official primitives,
+// so the local fallback modal path is exercised).
+function makeIconDialogHarness(seed) {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  let defH = null;
+  const sandbox = {
+    window: { __ModuleLoader__: { load(d) { defH = d; } }, addEventListener() {}, removeEventListener() {} },
+    document: {
+      addEventListener() {}, removeEventListener() {}, querySelector() { return null; },
+      createElement() { return {}; }, body: { classList: { add() {}, remove() {} } }
+    },
+    Date, Math, JSON, Set, Map, Array, Object, String, Number, Boolean, Promise,
+    setInterval, clearInterval, setTimeout, clearTimeout, queueMicrotask
+  };
+  vm.runInNewContext(src, sandbox);
+  let hookValues = [];
+  let hookIndex = 0;
+  let collectedEffects = [];
+  let tree = null;
+  const ReactStub = {
+    Fragment: 'Fragment',
+    createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity) }; },
+    useReducer(reducer, initial) { const i = hookIndex++; if (!(i in hookValues)) hookValues[i] = initial; return [hookValues[i], () => {}]; },
+    useState(initial) {
+      const i = hookIndex++;
+      if (!(i in hookValues)) hookValues[i] = typeof initial === 'function' ? initial() : initial;
+      const set = (value) => {
+        const next = typeof value === 'function' ? value(hookValues[i]) : value;
+        if (Object.is(next, hookValues[i])) return;
+        hookValues[i] = next; render();
+      };
+      return [hookValues[i], set];
+    },
+    useRef(initial) { const i = hookIndex++; if (!(i in hookValues)) hookValues[i] = { current: initial }; return hookValues[i]; },
+    useCallback(fn) { hookIndex++; return fn; },
+    useEffect(fn) { hookIndex++; collectedEffects.push(fn); },
+    useSyncExternalStore(subscribe, getSnapshot) { hookIndex++; return getSnapshot(); }
+  };
+  const hmod = defH.factory((name) => (name === 'react' ? ReactStub : {}));
+  const store = hmod.__test._store;
+  store.snap = { state: seed, meta: null, error: '', saveError: '', loaded: true };
+  const closers = [];
+  const toasts = [];
+  const props = {
+    deviceId: 'd1', projectId: 'p1',
+    t: (key, params) => key + (params ? ' ' + JSON.stringify(params) : ''),
+    onClose: () => closers.push(1), onToast: (message) => toasts.push(message)
+  };
+  function render() {
+    hookIndex = 0;
+    collectedEffects = [];
+    tree = hmod.__test.WorkspaceIconDialog(props);
+    const effects = collectedEffects; collectedEffects = [];
+    effects.forEach((fn) => { fn(); });
+  }
+  const flatten = (node, out = []) => {
+    if (node == null || node === false) return out;
+    if (Array.isArray(node)) { node.forEach((n) => flatten(n, out)); return out; }
+    if (typeof node === 'object') { out.push(node); flatten(node.children || [], out); }
+    return out;
+  };
+  const byClass = (name) => flatten(tree).filter((el) => el && el.props && typeof el.props.className === 'string'
+    && el.props.className.split(/\s+/).includes(name));
+  const byId = (id) => flatten(tree).find((el) => el && el.props && el.props.id === id);
+  const textOf = (el) => (el && el.children || []).map((c) => (typeof c === 'string' ? c : (Array.isArray(c) ? c.map(textOf).join('') : textOf(c)))).join('');
+  render();
+  return {
+    hmod, store, props, sandbox, toasts, closers, render, flatten, byClass, byId, textOf,
+    get tree() { return tree; },
+    getProject() { return store.snap.state.devices[0].projects[0]; }
   };
 }
 
@@ -1443,7 +1601,7 @@ test('top-right 待办 toggle shows an 进行中 island part when tasks are runn
     'blank/new conversations reuse the official header corner seat');
   assert.match(body[0], /islandSummaryOf\(state, t\)/,
     'the island summarizes status-bearing workspaces');
-  assert.match(src, /'ws-' \+ part\.name/, 'each island part is keyed by workspace name');
+  assert.match(src, /key: 'ws-' \+ part\.key/, 'each island part is keyed by stable device/project ids');
   assert.match(src, /parts\.map\(\(p\) => p\.name \+ ' ' \+ p\.count\)/,
     'accessible name lists 工作区名 + 总数 only');
 });
@@ -1483,12 +1641,394 @@ test('island gives one total per status-bearing workspace, deduped by session', 
     });
     const sum = islandSummaryOf(st, (k) => (k === 'workspace.defaultName' ? '默认工作区' : k));
     assert.deepEqual(plain(sum.workspaces), [
-      { name: 'coderko-todo', count: 5 },
-      { name: '默认工作区', count: 1 },
-      { name: '远程项目', count: 1 }
+      { key: 'local/p1', name: 'coderko-todo', count: 5, icon: '' },
+      { key: 'local/p2', name: '默认工作区', count: 1, icon: '' },
+      { key: 'remote/p4', name: '远程项目', count: 1, icon: '' }
     ]);
     assert.equal(sum.workspaces.some((w) => w.name === 'billd-desk'), false, 'workspaces without status are omitted');
   } finally {
     setDshStatuses({});
   }
+});
+
+test('workspace icons: first-letter fallback, strict data-URL validation, and the island badge', () => {
+  const { workspaceIconLetter, sanitizeWorkspaceIcon } = mod.__test;
+  const WorkspaceIconBadge = makeIconDialogHarness(productState()).hmod.__test.WorkspaceIconBadge;
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(workspaceIconLetter('coderko-todo'), 'C');
+  assert.equal(workspaceIconLetter('默认工作区'), '默');
+  assert.equal(workspaceIconLetter('  éclair '), 'É');
+  assert.equal(workspaceIconLetter(''), '?');
+  assert.equal(workspaceIconLetter(null), '?');
+  assert.equal(sanitizeWorkspaceIcon(png), png);
+  assert.equal(sanitizeWorkspaceIcon('javascript:alert(1)'), '', 'only image data URLs are accepted');
+  assert.equal(sanitizeWorkspaceIcon('data:image/svg+xml;base64,PHN2Zz4='), '',
+    'SVG is rasterized client-side and never stored as markup');
+  assert.equal(sanitizeWorkspaceIcon(png.replace('image/png', 'image/png;x')), '');
+  assert.equal(sanitizeWorkspaceIcon('data:image/png;base64,' + 'A'.repeat(96 * 1024)), '', 'oversized icons are rejected');
+
+  const fallback = WorkspaceIconBadge({ icon: '', name: '默认工作区' });
+  assert.equal(fallback.props.className, 'dsh-todo-ws-icon');
+  assert.equal(fallback.props['aria-hidden'], 'true');
+  assert.equal(fallback.children[0].props.className, 'dsh-todo-ws-icon-letter');
+  assert.equal(fallback.children[0].children[0], '默', 'no upload → first character of the workspace title');
+  const uploaded = WorkspaceIconBadge({ icon: png, name: '默认工作区' });
+  assert.equal(uploaded.children[0].type, 'img');
+  assert.equal(uploaded.children[0].props.src, png);
+  assert.equal(uploaded.children[0].props.alt, '');
+});
+
+test('island summary carries a valid custom icon and ignores invalid icon values', () => {
+  const { islandSummaryOf, setDshStatuses } = mod.__test;
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const st = { devices: [{ id: 'local', projects: [
+    { id: 'p1', name: '有图标', icon: png, roots: [{ id: 'a', sessionId: 's1', subs: [] }] },
+    { id: 'p2', name: '坏图标', icon: 'data:image/svg+xml;base64,PHN2Zz4=', roots: [{ id: 'b', sessionId: 's2', subs: [] }] },
+    { id: 'p3', name: '无图标', roots: [{ id: 'c', sessionId: 's3', subs: [] }] }
+  ] }] };
+  try {
+    setDshStatuses({ s1: { running: true }, s2: { completionUnread: true }, s3: { running: true } });
+    const sum = islandSummaryOf(st, (k) => k);
+    assert.deepEqual(plain(sum.workspaces), [
+      { key: 'local/p1', name: '有图标', count: 1, icon: png },
+      { key: 'local/p2', name: '坏图标', count: 1, icon: '' },
+      { key: 'local/p3', name: '无图标', count: 1, icon: '' }
+    ]);
+  } finally {
+    setDshStatuses({});
+  }
+});
+
+test('island title hold: 3s on entry, restarted by every count increase, cleared after leaving', () => {
+  const { advanceIslandTitles, ISLAND_TITLE_HOLD_MS } = mod.__test;
+  assert.equal(ISLAND_TITLE_HOLD_MS, 3000, 'the title hold is exactly 3 seconds');
+  const parts = (n, key) => [{ key: key || 'local/p1', name: 'A', count: n, icon: '' }];
+  const empty = { counts: {}, until: {} };
+
+  let s = advanceIslandTitles(empty, parts(1), 1000);
+  assert.equal(s.until['local/p1'], 4000, 'a workspace arriving on the island shows its title for 3s');
+  s = advanceIslandTitles(s, parts(1), 2500);
+  assert.equal(s.until['local/p1'], 4000, 'an unchanged count does not extend the hold');
+  s = advanceIslandTitles(s, parts(1), 4001);
+  assert.equal(s.until['local/p1'] || 0, 0, 'after 3s the title is collapsed (icon + count only)');
+
+  s = advanceIslandTitles(s, parts(2), 5000);
+  assert.equal(s.until['local/p1'], 8000, 'every count increase re-expands the title for 3s');
+  s = advanceIslandTitles(s, parts(1), 6000);
+  assert.equal(s.until['local/p1'], 8000, 'a decrease while still on the island does not reset the hold');
+  s = advanceIslandTitles(s, parts(3), 7000);
+  assert.equal(s.until['local/p1'], 10000, 'another increase restarts the 3s window from that moment');
+
+  s = advanceIslandTitles(s, parts(0), 8000);
+  assert.deepEqual(plain(s), empty, 'leaving the island (count 0) drops the timer state');
+  s = advanceIslandTitles(s, parts(1), 9000);
+  assert.equal(s.until['local/p1'], 12000, 're-entering the island starts a fresh 3s hold');
+
+  const two = [{ key: 'local/p1', count: 1 }, { key: 'local/p2', count: 1 }];
+  let both = advanceIslandTitles(empty, two, 1000);
+  both = advanceIslandTitles(both, [{ key: 'local/p1', count: 1 }, { key: 'local/p2', count: 2 }], 2000);
+  assert.equal(both.until['local/p1'], 4000, 'the other workspace keeps its original deadline');
+  assert.equal(both.until['local/p2'], 5000, 'only the workspace whose count increased restarts');
+});
+
+test('island part markup: badge + collapsible title + count; the 待办 label is untouched', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const body = src.match(/function TodoHeaderButton[\s\S]*?const a11yParts =/)[0];
+  assert.match(body, /const titleTitles = useSyncExternalStore\(subscribeIslandTitles, getIslandTitles\)/);
+  assert.match(body, /useEffect\(\(\) => \{ syncIslandTitles\(parts\); \}, \[islandSig\]\)/);
+  assert.match(body, /h\(WorkspaceIconBadge, \{ icon: part\.icon, name: part\.name \}\)/,
+    'the island workspace part starts with the custom icon or initial badge');
+  assert.match(body, /className: 'dsh-todo-tgl-ws-title', shown: titleShown/,
+    'the workspace title is the only collapsible piece');
+  assert.match(body, /className: 'dsh-todo-tgl-ws-name', title: part\.name/,
+    'the name is the direct child of TglCollapse (its own wrapper carries the flex/padding)');
+  assert.doesNotMatch(body, /ws-title-inner/, 'no extra wrapper that would bypass TglCollapse padding/ellipsis');
+  assert.match(body, /children\.push\(h\('span', \{ key: 'name', className: 'dsh-todo-tgl-name' \}, label\)\);/,
+    '待办 button label is kept after the workspace title collapses');
+  const baseCss = src.match(/const WORKSPACE_ICON_BASE_CSS = `([\s\S]*?)`;/)[1];
+  assert.match(baseCss, /\.dsh-todo-ws-icon\{/, 'the shared badge style is present');
+  assert.ok(src.includes('const TOGGLE_CSS = `${WORKSPACE_ICON_BASE_CSS}'), 'island CSS includes the shared badge style');
+  const toggleCss = src.match(/const TOGGLE_CSS = `([\s\S]*?)`;/)[1];
+  for (const re of [/\.dsh-todo-tgl-ws-title\{flex:none;min-width:0\}/,
+    /\.dsh-todo-tgl-ws-title:not\(\[data-collapsed\]\)>\*\{padding-inline:5px 0\}/,
+    /\.dsh-todo-tgl-ws-name\{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/,
+    /\.dsh-todo-tgl-collapse\[data-collapsed\]\{grid-template-columns:0fr\}/]) {
+    assert.match(toggleCss, re);
+  }
+});
+
+test('right-clicking workspace tabs opens the icon dialog on the main page and in the float / right sidebar', () => {
+  const h = makeMasterHarness(productState());
+  const tab = h.byClass('ws-tab').find((el) => el.props['data-ws-tab'] === 'p1');
+  assert.ok(tab, 'workspace tab rendered with its id');
+  assert.equal(typeof tab.props.onContextMenu, 'function');
+  assert.equal(tab.props['aria-haspopup'], 'dialog');
+  let prevented = false;
+  tab.props.onContextMenu(h.ev({ preventDefault() { prevented = true; } }));
+  assert.equal(prevented, true, 'the browser context menu is replaced by our icon dialog');
+  const dialogs = h.flatten(h.tree).filter((el) => el.type === h.hmod.__test.WorkspaceIconDialog);
+  assert.equal(dialogs.length, 1);
+  assert.equal(dialogs[0].props.deviceId, 'd1');
+  assert.equal(dialogs[0].props.projectId, 'p1');
+
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal((src.match(/onContextMenu: \(e\) => openWorkspaceIconDialog\(pr, e\)/g) || []).length, 2,
+    'both the main-page tabs and the float/right-sidebar tabs have the same entry');
+});
+
+test('workspace icon dialog: previews custom vs letter icon, and removing restores the letter fallback', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const seed = productState();
+  seed.devices[0].projects[0].icon = png;
+  const h = makeIconDialogHarness(seed);
+  assert.equal(h.byClass('ws-icon-modal').length, 1, 'the local fallback dialog path renders the dialog');
+  assert.equal(h.byClass('modal-mask').length, 1);
+  const dialog = h.byClass('ws-icon-modal')[0];
+  assert.equal(dialog.props.role, 'dialog');
+  assert.equal(dialog.props['aria-modal'], 'true');
+  const badge = () => h.flatten(h.byClass('dsh-todo-ws-icon-preview')[0]).find((el) => el.type === h.hmod.__test.WorkspaceIconBadge);
+  assert.equal(badge().props.icon, png, 'the preview shows the uploaded icon');
+  assert.ok(h.byClass('dsh-todo-ws-icon-preview-name')[0].children.includes('产品工作区'));
+  assert.equal(h.textOf(h.byClass('dsh-todo-ws-icon-preview-state')[0]), 'wsIconCustom');
+  const remove = h.byId('wsIconRemoveBtn');
+  assert.ok(remove, 'remove is offered when a custom icon exists');
+  remove.props.onClick();
+  assert.equal('icon' in h.getProject(), false, 'removing clears project.icon');
+  assert.equal(h.toasts.length, 1);
+  assert.match(h.toasts[0], /^wsIconRemoved/);
+  h.render();
+  assert.equal(badge().props.icon, '', 'without an icon the preview falls back to the initial');
+  assert.equal(h.textOf(h.byClass('dsh-todo-ws-icon-preview-state')[0]), 'wsIconDefault');
+  assert.equal(h.byId('wsIconRemoveBtn'), undefined, 'no remove button when using the initial');
+  assert.equal(h.byId('wsIconPickBtn').children.includes('wsIconUpload'), true);
+});
+
+test('workspace icon upload helper: center-crops to 64×64, rasterizes to PNG, and rejects bad files', async () => {
+  const h = makeIconDialogHarness(productState());
+  const calls = [];
+  const ctx = {
+    imageSmoothingEnabled: false, imageSmoothingQuality: 'low',
+    clearRect(...args) { calls.push(['clear', ...args]); },
+    drawImage(...args) { calls.push(['draw', ...args]); }
+  };
+  const canvas = { width: 0, height: 0, getContext: () => ctx, toDataURL: (type) => { calls.push(['encode', type]); return 'data:image/png;base64,iVBORw0KGgo='; } };
+  h.sandbox.document.createElement = (tag) => (tag === 'canvas' ? canvas : {});
+
+  const out = h.hmod.__test.workspaceIconFromImage({ naturalWidth: 200, naturalHeight: 100 });
+  assert.equal(out, 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(canvas.width, 64);
+  assert.equal(canvas.height, 64);
+  const draw = calls.find((c) => c[0] === 'draw');
+  assert.ok(draw, 'drawImage is called');
+  assert.deepEqual(draw.slice(2), [-32, 0, 128, 64], 'wide images are center-cropped (cover) to fill the square');
+  assert.equal(ctx.imageSmoothingEnabled, true);
+  assert.equal(ctx.imageSmoothingQuality, 'high');
+  assert.deepEqual(calls.find((c) => c[0] === 'encode'), ['encode', 'image/png']);
+  assert.throws(() => h.hmod.__test.workspaceIconFromImage({ naturalWidth: 0, naturalHeight: 0 }), /decode/);
+  await assert.rejects(h.hmod.__test.readWorkspaceIconFile({ type: 'text/plain', name: 'x.txt', size: 10 }), /type/);
+  await assert.rejects(h.hmod.__test.readWorkspaceIconFile({ type: 'image/png', name: 'big.png', size: 5 * 1024 * 1024 }), /size/);
+});
+
+test('workspace icon dialog: choosing a file runs the real read→resize→store wiring', async () => {
+  const pngData = 'data:image/png;base64,iVBORw0KGgo=';
+  const h = makeIconDialogHarness(productState());
+  h.sandbox.FileReader = class {
+    readAsDataURL() { this.result = 'data:image/svg+xml;base64,PHN2Zz4='; setTimeout(() => { if (this.onload) this.onload(); }, 0); }
+  };
+  h.sandbox.Image = class {
+    set src(_) { this.naturalWidth = 64; this.naturalHeight = 64; setTimeout(() => { if (this.onload) this.onload(); }, 0); }
+  };
+  const canvas = {
+    width: 0, height: 0,
+    getContext: () => ({
+      imageSmoothingEnabled: true, imageSmoothingQuality: 'high',
+      clearRect() {}, drawImage() {}
+    }),
+    toDataURL: () => pngData
+  };
+  h.sandbox.document.createElement = (tag) => (tag === 'canvas' ? canvas : {});
+  const input = h.flatten(h.tree).find((el) => el.type === 'input' && el.props.type === 'file');
+  assert.ok(input && typeof input.props.onChange === 'function', 'hidden file input is wired');
+  assert.equal(input.props.accept, 'image/png,image/jpeg,image/webp,image/svg+xml');
+  input.props.onChange({ currentTarget: { files: [{ name: 'icon.svg', type: 'image/svg+xml', size: 100 }], value: 'icon.svg' } });
+  // FileReader → Image → canvas → mutateStore is an async chain; wait for the
+  // store write rather than a fixed delay so parallel test load cannot flake.
+  for (let i = 0; i < 100 && !h.getProject().icon; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(h.getProject().icon, pngData, 'the dialog stores the PNG data URL on project.icon');
+  assert.ok(h.toasts.some((m) => m.startsWith('wsIconUpdated')), 'success toast with the workspace name');
+  assert.equal(h.getProject().name, '产品工作区', 'workspace fields stay intact');
+  assert.equal(h.getProject().roots.length, 3, 'tasks are untouched by the icon upload');
+  h.render();
+  assert.ok(h.byId('wsIconRemoveBtn'), 'after upload the dialog offers Remove and Change');
+  assert.equal(h.byId('wsIconPickBtn').children.includes('wsIconReplace'), true);
+});
+test('task-title typography: task titles match DSH default 14px; larger headings scale up and bolden', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  // Every task-title row (master page, float/sidebar, dock, compact-height) is 14px.
+  for (const re of [
+    /\.dsh-todo-master \.parent-title\{[\s\S]{0,120}?font-size:14px/,
+    /\.dsh-todo-master \.sub-title\{[\s\S]{0,120}?font-size:14px/,
+    /\.dsh-todo-master \.parent-title\{font-size:14px\}/,
+    /\.dsh-todo-master \.sub-title\{padding-top:3px;font-size:14px\}/,
+    /\.dsh-todo-proto \.ft-ghead \.gt\{font-size:14px/,
+    /\.dsh-todo-proto \.ft-sub \.st\{[^}]*font-size:14px/,
+    /\.dsh-todo-proto \.ft-bhead \.bn\{font-size:14px/,
+    /\.dsh-todo-proto \.ft-bsubs \.ft-sub \.st, \.dsh-todo-proto \.ft-bsubs \.ft-ghead \.gt\{font-size:14px\}/,
+    /\.dsh-todo-proto \.ft-done-item\{[^}]*font-size:14px/,
+    /\.dsh-todo-proto \.ft-trash-item\{[^}]*font-size:14px/,
+    /\.dsh-todo-dock-title\{[^}]*font-size:14px/,
+    /\.dsh-todo-dock-subtitle\{[^}]*font-size:14px/,
+    /\.dsh-todo-proto \.remind-task\{font-size:14px/,
+    /\.dsh-todo-proto \.ra-task\{[^}]*font-size:14px/,
+    /\.dsh-todo-proto \.conv-sub \.stxt\{[^}]*font-size:14px/,
+    /\.dsh-todo-dialog-title\{font-size:14px/
+  ]) assert.match(src, re);
+  // Big headings are larger and bolder than the 14px task titles.
+  assert.match(src, /\.dsh-todo-master \.main-head \.ttl\{font-size:20px;line-height:28px;font-weight:700;/);
+  assert.match(src, /\.dsh-todo-master \.pane-head h2\{margin:0;font-size:16px;font-weight:700;/);
+  assert.match(src, /\.dsh-todo-master \.child-head h3\{margin:0;font-size:16px;font-weight:700;/);
+  assert.match(src, /\.dsh-todo-master \.detail-title\{[\s\S]{0,80}?font-size:22px;font-weight:700;/);
+  assert.match(src, /\.dsh-todo-master \.empty-title\{[^}]*font-size:22px;font-weight:700;/);
+  assert.match(src, /\.dsh-todo-master \.sub-list-head\{[\s\S]{0,120}?font-size:13px;color:#6f7784;font-weight:650;/);
+  assert.match(src, /\.dsh-todo-proto \.ft-active-ttl\{font-size:13px;font-weight:700\}/);
+  assert.match(src, /\.dsh-todo-proto \.modal-head \.ttl\{font-size:16px;font-weight:700;/);
+  assert.match(src, /\.dsh-todo-proto \.confirm-title\{font-size:16px;font-weight:700;/);
+  assert.match(src, /\.dsh-todo-proto \.ra-title\{font-size:16px;font-weight:700\}/);
+  // Compact-height rules keep the 14px task titles and only scale the headings.
+  assert.match(src, /\.dsh-todo-master \.pane-head h2\{font-size:15px\}/);
+  assert.match(src, /\.dsh-todo-master \.detail-title\{font-size:20px;margin-bottom:6px\}/);
+});
+
+test('master progress motion: bars and ring tween from the same node; parent switch remounts detail; DSH motion tokens', () => {
+  const circumference = 2 * Math.PI * 23;
+  const seed = {
+    schema: 1, updatedAt: 0, activeDeviceId: 'd1', activeProjectId: 'p1',
+    devices: [{ id: 'd1', name: '本机', kind: 'local', online: true, projects: [{
+      id: 'p1', name: '产品工作区', trash: [],
+      roots: [
+        { id: 'p1r', title: '项目 A', done: false, open: true, prio: 0, subs: [
+          { id: 's1', title: '步骤一', done: false, open: true, prio: 0, subs: [] },
+          { id: 's2', title: '步骤二', done: false, open: true, prio: 0, subs: [] }
+        ] },
+        { id: 'p2r', title: '项目 B', done: false, open: false, prio: 0, subs: [] }
+      ]
+    }] }]
+  };
+  const h = makeMasterHarness(seed);
+  const clickParent = (id) => h.byClass('parent-main').find((el) => el.props['data-md-parent'] === id).props.onClick(h.ev());
+  const checkInRow = (rowId) => h.byClass('sub-check')
+    .find((el) => h.byClass('subtask-row').some((row) => row.props['data-md-row'] === rowId && h.flatten(row).includes(el)));
+  const barFill = () => h.byClass('bar-fill')[0];
+  // MasterRing is a nested component: the fake React stub does not expand function components,
+  // so render that element directly to inspect its SVG circle.
+  const ringNode = () => h.flatten(h.tree).find((el) => typeof el.type === 'function' && el.type.name === 'MasterRing');
+  const ringTree = () => h.flatten(ringNode().type(ringNode().props));
+  const ringFg = () => ringTree().find((el) => el.props && String(el.props.className || '').split(/\s+/).includes('ring-fg'));
+  const ringArc = () => parseFloat(String(ringFg().props.style.strokeDasharray));
+  const miniFill = () => h.flatten(h.byClass('parent-item').find((el) => el.props['data-md-row'] === 'p1r'))
+    .find((el) => el.props && el.props.style && typeof el.props.style.width === 'string' && !el.props.className);
+
+  clickParent('p1r');
+  // 0%: the bar is empty, but the ring circle is mounted (invisible) so its dash can tween from zero.
+  assert.equal(barFill().props.style.width, '0%');
+  assert.ok(ringFg(), 'ring foreground stays mounted at 0%');
+  assert.equal(ringArc(), 0);
+  assert.equal(ringFg().props.style.opacity, 0);
+  assert.equal(String(ringFg().props.className), 'ring-fg');
+  assert.equal(h.byClass('child-detail')[0].props.key, 'detail-p1r');
+  assert.equal(miniFill().props.style.width, '0%', 'left mini-bar fill starts empty');
+
+  // First subtask: 0 -> 50%. Same detail node (key unchanged), so CSS width/stroke transitions run.
+  checkInRow('s1').props.onClick(h.ev());
+  h.render();
+  assert.equal(h.byClass('child-detail')[0].props.key, 'detail-p1r');
+  assert.equal(barFill().props.style.width, '50%');
+  assert.equal(miniFill().props.style.width, '50%');
+  assert.ok(Math.abs(ringArc() - circumference / 2) < 0.02, 'ring arc = half circumference');
+  assert.equal(ringFg().props.style.opacity, 1);
+  assert.equal(ringFg().props.style.strokeDasharray, (circumference / 2).toFixed(2) + ' ' + circumference.toFixed(2));
+
+  // Last subtask: 50 -> 100%, ring turns green through the all-done class.
+  checkInRow('s2').props.onClick(h.ev());
+  h.render();
+  assert.equal(barFill().props.style.width, '100%');
+  assert.ok(barFill().props.className.includes('all-done'));
+  assert.equal(miniFill().props.style.width, '100%');
+  assert.ok(Math.abs(ringArc() - circumference) < 0.02);
+  assert.equal(ringFg().props.style.opacity, 1);
+  assert.ok(ringFg().props.className.includes('all-done'));
+
+  // Switching parent remounts the detail (keyed by selected parent): the bar starts empty, never 100% -> 0%.
+  clickParent('p2r');
+  assert.equal(h.byClass('child-detail')[0].props.key, 'detail-p2r');
+  assert.equal(barFill().props.style.width, '0%');
+  assert.equal(ringArc(), 0);
+  assert.equal(ringFg().props.style.opacity, 0);
+  assert.equal(String(ringFg().props.className), 'ring-fg');
+
+  // CSS: width/stroke tween with DSH duration/easing tokens; reduced motion kills transitions globally.
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const rule = (selector) => {
+    const at = src.indexOf(selector);
+    assert.ok(at >= 0, 'missing selector ' + selector);
+    return src.slice(at, src.indexOf('}', at) + 1);
+  };
+  const ease = 'var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1))';
+  assert.ok(rule('.dsh-todo-master .bar-fill{').includes('transition:width ' + ease), 'bar fill uses the width transition');
+  assert.ok(rule('.dsh-todo-master .mini-bar i{').includes('transition:width ' + ease), 'left mini-bar uses the width transition');
+  assert.ok(rule('.dsh-todo-master .ring-fg{').includes('transition:stroke-dasharray ' + ease), 'ring uses the stroke-dasharray transition');
+  assert.match(src, /@media \(prefers-reduced-motion:reduce\)\{\.dsh-todo-master \*,\.dsh-todo-master \*::before,\.dsh-todo-master \*::after\{[^}]*transition-duration:\.001ms !important/);
+});
+
+test('float workspace label follows the authoritative DSH workspace title, not the folder path', () => {
+  const { workspaceTitleOf, officialWorkspaceFor, setOfficialWorkspaces, subscribeOfficialWorkspaces } = mod.__test;
+  const tZh = (key) => (key === 'workspace.defaultName' ? '默认工作区' : key);
+  const folderProject = {
+    id: 'p1', name: 'my-folder', dshCwd: '/Users/x/Projects/my-folder', dshWorkspaceId: 'ws-1'
+  };
+  const legacyProject = { id: 'p2', name: 'old-folder', dshCwd: '/Users/x/Projects/other' };
+  const defaultProject = { id: 'p3', name: 'default-workspace', dshCwd: '/Users/x/default-workspace', dshWorkspaceId: 'ws-def' };
+  const localProject = { id: 'p4', name: '自建工作区' };
+
+  setOfficialWorkspaces([]);
+  assert.equal(workspaceTitleOf(folderProject, tZh), 'my-folder', 'falls back to stored title before official list arrives');
+  assert.equal(workspaceTitleOf(defaultProject, tZh), '默认工作区');
+
+  let notified = 0;
+  const off = subscribeOfficialWorkspaces(() => { notified += 1; });
+  setOfficialWorkspaces([
+    { workspaceId: 'ws-1', path: '/Users/x/Projects/my-folder', title: '我的工作区' },
+    { workspaceId: 'ws-2', path: '/Users/x/Projects/other', title: '重命名后的工作区' },
+    { workspaceId: 'ws-def', path: '/Users/x/default-workspace', title: 'default-workspace' }
+  ]);
+  assert.equal(notified, 1, 'official workspace list publishes updates');
+  assert.equal(officialWorkspaceFor(folderProject).title, '我的工作区');
+  assert.equal(officialWorkspaceFor(legacyProject).title, '重命名后的工作区', 'matched by path when no id is stored');
+  assert.equal(workspaceTitleOf(folderProject, tZh), '我的工作区', 'title wins over folder path segment');
+  assert.equal(workspaceTitleOf(legacyProject, tZh), '重命名后的工作区');
+  assert.equal(workspaceTitleOf(defaultProject, tZh), '默认工作区', 'official default-workspace title still localizes like DSH');
+  assert.equal(workspaceTitleOf(localProject, tZh), '自建工作区', 'todo-only workspace keeps its own title');
+
+  // A DSH rename updates the label without requiring a todo state write.
+  setOfficialWorkspaces([
+    { workspaceId: 'ws-1', path: '/Users/x/Projects/my-folder', title: '新名字' }
+  ]);
+  assert.equal(workspaceTitleOf(folderProject, tZh), '新名字');
+  setOfficialWorkspaces([]);
+  off();
+});
+
+test('progress motion: float/sidebar/dock background tweens via background-size, not uninterpolatable gradient stops', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.match(src, /\.dsh-todo-proto \.ft-bhead, \.dsh-todo-proto \.ft-ghead\{background-image:[\s\S]{0,400}?background-size:var\(--p,0%\) 100%,100% 100%;/,
+    'float / right-sidebar progress uses a solid completed layer sized by --p');
+  assert.match(src, /background-size:var\(--p,0%\) 100%,100% 100%;[\s\S]{0,260}?transition:background-size var\(--ds-transition-duration-slow,\.3s\) var\(--ds-ease-in-out,cubic-bezier\(\.4,0,\.2,1\)\)/,
+    'Chromium tweens background-size with the DSH motion tokens');
+  assert.doesNotMatch(src, /transition:background-image \.35s ease/, 'no dead gradient-stop transition remains');
+  assert.match(src, /@media \(prefers-reduced-motion:reduce\)\{\.dsh-todo-proto \*,\.dsh-todo-proto \*::before,\.dsh-todo-proto \*::after\{[^}]*transition-duration:\.001ms !important/,
+    'float / sidebar root disables transitions under reduced motion');
+  assert.match(src, /@media \(prefers-reduced-motion:reduce\)\{\.dsh-todo-proto \*,\.dsh-todo-proto \*::before,\.dsh-todo-proto \*::after,\.dsh-todo-dock \*,\.dsh-todo-dock \*::before,\.dsh-todo-dock \*::after\{[^}]*transition-duration:\.001ms !important/,
+    'conversation dock also disables transitions under reduced motion');
 });

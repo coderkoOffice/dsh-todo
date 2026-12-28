@@ -276,8 +276,14 @@ test('dock: Escape cancels edits, blur saves, add button appends a subtask, prio
 
 test('dock: CSS uses the DSH user-message bubble token, white-unfilled progress and no outer stroke', () => {
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-  assert.match(src, /var\(--dsw-specific-bubble,#eef2ff\) 0 var\(--p,0%\),transparent var\(--p,0%\)/,
-    'progress fill uses the official DSH user-message bubble token; unfilled is transparent over the card surface');
+  // Chromium cannot interpolate background gradients, so the fill is one solid DSH-bubble
+  // layer whose background-size follows --p; unfilled remains transparent over the card.
+  assert.match(src, /\.dsh-todo-dock-head\{[^}]*background-image:linear-gradient\(var\(--dsw-specific-bubble,#eef2ff\),var\(--dsw-specific-bubble,#eef2ff\)\)/,
+    'progress fill uses the official DSH user-message bubble token');
+  assert.match(src, /\.dsh-todo-dock-head\{[^}]*background-size:var\(--p,0%\) 100%/,
+    'fill length is driven by --p as a background-size so it can tween');
+  assert.match(src, /\.dsh-todo-dock-head\{[^}]*transition:background-size var\(--ds-transition-duration-slow,\.3s\)/,
+    'fill length transitions on the DSH duration token');
   assert.match(src, /--dsw-elevation-stroke-color:transparent/);
   assert.match(src, /\.dsh-todo-dock-list\{[^}]*padding:5px 6px 6px 39px/,
     'subtask checkbox aligns with the parent title');
