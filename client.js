@@ -1207,7 +1207,7 @@ body.dsh-todo-dragging{cursor:grabbing;user-select:none}
 .dsh-todo-hbtn.is-open{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .dsh-todo-hbtn-badge{position:absolute;top:-3px;right:-3px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-size:9px;line-height:14px;font-weight:600;text-align:center}
 .dsh-todo-float{box-sizing:border-box;position:fixed;display:flex;flex-direction:column;background:transparent;border-radius:12px;pointer-events:auto;z-index:70;overflow:hidden}
-.dsh-todo-proto.dsh-todo-proto-panel{height:100%;display:flex;flex-direction:column;background:var(--bg,#fff);overflow:hidden;color:var(--fg)}
+.dsh-todo-proto.dsh-todo-proto-panel{width:100%;min-width:0;height:100%;display:flex;flex-direction:column;background:var(--bg,#fff);overflow:hidden;color:var(--fg)}
 .dsh-todo-proto.dsh-todo-proto-panel .rp-body{flex:1;min-height:0;overflow:auto}
 .dsh-todo-float .dsh-todo-root{height:auto;min-height:0;flex:1 1 auto;overflow-y:auto;background:transparent;font-size:13px}
 .dsh-todo-float .dsh-todo-proto{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:transparent}
@@ -1227,7 +1227,7 @@ body.dsh-todo-dragging{cursor:grabbing;user-select:none}
 .dsh-todo-embed .dsh-todo-add .dsh-todo-btn{display:none}
 .dsh-todo-embed .dsh-todo-row{gap:4px;padding:4px 4px}
 .dsh-todo-embed .dsh-todo-kids{margin-left:12px;padding-left:8px}
-.dsh-todo-embed .dsh-todo-title{font-size:14px}
+.dsh-todo-embed .dsh-todo-title{font-size:12px}
 .dsh-todo-embed .dsh-todo-sum-text .dsh-todo-l1{font-size:12px}
 .dsh-todo-embed .dsh-todo-sum-text .dsh-todo-l2{font-size:11px}
 .dsh-todo-sec{margin-top:6px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:4px}
@@ -1282,7 +1282,7 @@ body.dsh-todo-dragging{cursor:grabbing;user-select:none}
 .dsh-todo-mask{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;padding:16px}
 .dsh-todo-dialog{width:min(520px,100%);max-height:min(640px,calc(100vh - 32px));display:flex;flex-direction:column;gap:8px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.25);padding:12px;font-size:13px;overflow:hidden}
 .dsh-todo-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
-.dsh-todo-dialog-title{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-todo-dialog-title{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-msgs{flex:1;min-height:80px;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px}
 .dsh-todo-msg{max-width:86%;padding:6px 9px;border-radius:10px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .dsh-todo-msg.is-user{align-self:flex-end;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-label-primary)}
@@ -1292,7 +1292,7 @@ body.dsh-todo-dragging{cursor:grabbing;user-select:none}
 .dsh-todo-conv-subs{border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px;display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto}
 .dsh-todo-conv-substitle{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
 .dsh-todo-conv-sub{display:flex;align-items:center;gap:6px;font-size:12px}
-.dsh-todo-remind-task{font-size:14px;font-weight:600}
+.dsh-todo-remind-task{font-size:12px;font-weight:600}
 .dsh-todo-remind-quick{display:flex;flex-wrap:wrap;gap:6px}
 .dsh-todo-remind-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dsh-todo-remind-repeats{display:inline-flex;gap:4px;flex-wrap:wrap}
@@ -1394,7 +1394,7 @@ ${MULTILINE_CSS}
     border-radius:8px;padding:8px 6px;cursor:pointer;transition:background .15s;}
 .dsh-todo-proto .ft-ghead .caret{width:11px;height:11px;color:var(--fg-caption);flex:none;transition:transform .2s}
 .dsh-todo-proto .ft-group.open .ft-ghead .caret{transform:rotate(90deg)}
-.dsh-todo-proto .ft-ghead .gt{font-size:14px;flex:1;min-width:0;line-height:1.35;transition:font-weight .15s}
+.dsh-todo-proto .ft-ghead .gt{font-size:12px;flex:1;min-width:0;line-height:1.35;transition:font-weight .15s}
 .dsh-todo-proto .ft-ghead .gcount{font-size:10px;color:var(--fg-caption);flex:none;font-variant-numeric:tabular-nums}
 .dsh-todo-proto .ft-subs{display:none;padding:2px 6px 8px 26px}
 .dsh-todo-proto .ft-group.open .ft-subs{display:block}
@@ -1405,7 +1405,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-sub .tick svg{width:10px;height:10px;opacity:0;transform:scale(.6);transition:all .15s}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .tick{background:var(--check-done-bg);border-color:var(--check-done-bg)}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .tick svg{opacity:1;transform:scale(1)}
-.dsh-todo-proto .ft-sub .st{flex:1;min-width:0;font-size:14px;color:var(--fg);line-height:1.45;transition:color .15s}
+.dsh-todo-proto .ft-sub .st{flex:1;min-width:0;font-size:12px;color:var(--fg);line-height:1.45;transition:color .15s}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .st{color:var(--fg-caption)}
 .dsh-todo-proto .ft-sub.done > .ft-subrow .st{color:var(--fg-caption)}
 .dsh-todo-proto .ft-sub.p3:not(.done) > .ft-subrow .tick{border-color:var(--danger)}
@@ -1422,13 +1422,13 @@ ${MULTILINE_CSS}
     transition:background-size var(--ds-transition-duration-slow,.3s) var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1)),background-color .15s ease;}
 .dsh-todo-proto .ft-bhead .caret{width:10px;height:10px;color:var(--fg-caption);flex:none;transition:transform .2s}
 .dsh-todo-proto .ft-bgroup.open .ft-bhead .caret{transform:rotate(90deg)}
-.dsh-todo-proto .ft-bhead .bn{font-size:14px;font-weight:600;color:var(--fg-secondary);flex:1;min-width:0;line-height:1.35}
+.dsh-todo-proto .ft-bhead .bn{font-size:12px;font-weight:600;color:var(--fg-secondary);flex:1;min-width:0;line-height:1.35}
 .dsh-todo-proto .ft-bhead .bc{font-size:9.5px;color:var(--fg-caption);font-variant-numeric:tabular-nums}
 .dsh-todo-proto .ft-bsubs{display:none;padding-left:17px}
 .dsh-todo-proto .ft-subkids{padding-left:22px;margin:2px 0 0}
 .dsh-todo-proto .ft-bgroup.open .ft-bsubs{display:block}
 .dsh-todo-proto .ft-bsubs .ft-subrow{padding:4px 2px}
-.dsh-todo-proto .ft-bsubs .ft-sub .st, .dsh-todo-proto .ft-bsubs .ft-ghead .gt{font-size:14px}
+.dsh-todo-proto .ft-bsubs .ft-sub .st, .dsh-todo-proto .ft-bsubs .ft-ghead .gt{font-size:12px}
 .dsh-todo-proto .undo-wrap{display:flex;align-items:stretch;gap:6px;margin-top:8px}
 .dsh-todo-proto .undo-wrap.hidden{display:none}
 .dsh-todo-proto .undo-bar{position:relative;overflow:hidden;flex:1;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);padding:8px 9px}
@@ -1465,7 +1465,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-done-head .sp{flex:1}
 .dsh-todo-proto .ft-done-list{display:none;padding:2px 6px 4px 24px}
 .dsh-todo-proto .ft-done.open .ft-done-list{display:block}
-.dsh-todo-proto .ft-done-item{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:14px}
+.dsh-todo-proto .ft-done-item{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12px}
 .dsh-todo-proto .ft-done-label{flex:1;min-width:0;color:var(--fg-caption);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-proto .ft-done-empty{font-size:10.5px;color:var(--fg-caption);padding:4px 0}
 .dsh-todo-proto .pt-check{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border-strong);flex:none;display:grid;place-items:center;color:var(--on-accent);background:var(--bg);transition:all .15s;cursor:pointer}
@@ -1494,7 +1494,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ft-trash-clear svg{width:14px;height:14px;display:block}
 .dsh-todo-proto .ft-trash-list{display:none;padding:2px 6px 4px 24px}
 .dsh-todo-proto .ft-trash.open .ft-trash-list{display:block}
-.dsh-todo-proto .ft-trash-item{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:14px}
+.dsh-todo-proto .ft-trash-item{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px}
 .dsh-todo-proto .ft-trash-label{flex:1;min-width:0;color:var(--fg-caption);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-proto .ft-trash-undo{border:1px solid var(--border-strong);background:var(--bg);border-radius:6px;padding:1px 7px;font-size:10.5px;color:var(--fg-secondary);cursor:pointer;font-family:inherit;flex:none}
 .dsh-todo-proto .ft-trash-undo:hover{color:var(--accent);border-color:var(--accent)}
@@ -1515,7 +1515,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .rp-head .sp{flex:1}
 .dsh-todo-proto .rp-head .close{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:var(--fg-secondary);font-size:16px}
 .dsh-todo-proto .rp-head .close:hover{background:var(--bg-hover)}
-.dsh-todo-proto .rp-body{flex:1;min-height:0;overflow:auto;padding:18px 16px}
+.dsh-todo-proto .rp-body{flex:1;min-width:0;min-height:0;overflow:auto;padding:18px 16px}
 .dsh-todo-proto .rp-foot{flex:none;border-top:1px solid var(--border);padding:12px 16px;display:flex;gap:8px;background:var(--bg-card)}
 .dsh-todo-proto .rp-foot .btn{font-size:11.5px;border:1px solid var(--border-strong);background:var(--bg);padding:7px 10px;border-radius:8px;color:var(--fg);flex:1}
 .dsh-todo-proto .rp-foot .btn:hover{background:var(--bg-hover)}
@@ -1600,7 +1600,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .conv-btn.danger{background:var(--danger-fill);border-color:var(--danger-fill);color:#fff}
 .dsh-todo-proto .conv-btn.danger:hover{background:var(--danger-fill-hover)}
 .dsh-todo-proto .remind-body{padding:14px 18px 4px}
-.dsh-todo-proto .remind-task{font-size:14px;font-weight:600;line-height:1.45;margin-bottom:12px}
+.dsh-todo-proto .remind-task{font-size:12px;font-weight:600;line-height:1.45;margin-bottom:12px}
 .dsh-todo-proto .remind-label{font-size:10.5px;color:var(--fg-caption);margin-bottom:6px}
 .dsh-todo-proto .remind-presets{display:flex;flex-wrap:wrap;gap:6px}
 .dsh-todo-proto .remind-presets button, .dsh-todo-proto .remind-custom button{border:1px solid var(--border-strong);background:var(--bg);border-radius:7px;padding:5px 9px;font-size:11.5px;color:var(--fg);cursor:pointer;font-family:inherit}
@@ -1616,7 +1616,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .ra-bell svg{width:16px;height:16px;display:block}
 .dsh-todo-proto .ra-title{font-size:16px;font-weight:700}
 .dsh-todo-proto .ra-time{margin-left:auto;font-size:11px;color:var(--fg-caption);font-variant-numeric:tabular-nums}
-.dsh-todo-proto .ra-task{padding:8px 18px 0;font-size:14px;font-weight:600;line-height:1.45}
+.dsh-todo-proto .ra-task{padding:8px 18px 0;font-size:12px;font-weight:600;line-height:1.45}
 .dsh-todo-proto .ra-sub{padding:4px 18px 0;font-size:11.5px;color:var(--fg-secondary)}
 .dsh-todo-proto .ra-actions{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px}
 .dsh-todo-proto .modal-mask{position:fixed;inset:0;background:var(--mask);z-index:80;display:none;align-items:center;justify-content:center;padding:20px}
@@ -1654,7 +1654,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .conv-sub .tick svg{width:10px;height:10px;opacity:0;transform:scale(.6);transition:all .15s}
 .dsh-todo-proto .conv-sub.done .tick{background:var(--check-done-bg);border-color:var(--check-done-bg)}
 .dsh-todo-proto .conv-sub.done .tick svg{opacity:1;transform:scale(1)}
-.dsh-todo-proto .conv-sub .stxt{flex:1;font-size:14px;color:var(--fg);line-height:1.5;outline:none;border-radius:4px;padding:1px 3px}
+.dsh-todo-proto .conv-sub .stxt{flex:1;font-size:12px;color:var(--fg);line-height:1.5;outline:none;border-radius:4px;padding:1px 3px}
 .dsh-todo-proto .conv-sub .stxt:focus{box-shadow:0 0 0 1.5px var(--accent);background:var(--bg)}
 .dsh-todo-proto .conv-sub.done .stxt{color:var(--fg-caption)}
 .dsh-todo-proto .conv-add{margin-top:6px;border:1px dashed var(--border-strong);background:transparent;border-radius:7px;padding:4px 10px;font-size:11px;color:var(--fg-secondary);cursor:pointer;font-family:inherit}
@@ -1708,7 +1708,7 @@ ${MULTILINE_CSS}
 .dsh-todo-proto .device-menu.hidden{display:none}
 
 .dsh-todo-proto.dsh-todo-proto-panel{height:100%;display:flex;flex-direction:column;overflow:hidden;color:var(--fg);background:var(--bg)}
-.dsh-todo-proto.dsh-todo-proto-panel > .right-panel{flex:1 1 auto;min-height:0;height:100%}
+.dsh-todo-proto.dsh-todo-proto-panel > .right-panel{width:100%;min-width:0;flex:1 1 auto;min-height:0;height:100%}
 .dsh-todo-proto.dsh-todo-proto-page{height:100%;overflow-y:auto;background:var(--bg);color:var(--fg)}
 .dsh-todo-proto-page .right-panel{width:100%;max-width:640px;margin:0 auto;border-left:0;min-height:100%}
 .dsh-todo-proto-page .rp-head{border-bottom:1px solid var(--border)}
@@ -2265,18 +2265,6 @@ ${MULTILINE_CSS}
       };
     }
 
-    // ------------------------------------------------------- right sidebar state
-    let rightExpanded = false;
-    const rightListeners = new Set();
-    function getRightExpanded() { return rightExpanded; }
-    function subscribeRightExpanded(fn) { rightListeners.add(fn); return () => { rightListeners.delete(fn); }; }
-    function setRightExpanded(v) {
-      const next = !!v;
-      if (next === rightExpanded) return;
-      rightExpanded = next;
-      rightListeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
-    }
-
     // Locate a node in any device / workspace (needed for cross-project openConv / reminders).
     function locateAcross(st, id) {
       if (!st) return null;
@@ -2588,16 +2576,16 @@ ${MULTILINE_CSS}
         showToast(next ? t('autoLinkOn') : t('autoLinkOff'));
       };
 
-      // Open the right sidebar tab; collapse returns to the float card.
+      // The right sidebar is an independent full todo page: opening or
+      // collapsing it never changes the floating card's own visibility.
       const openInSidebar = () => {
         const right = rightbar();
         if (!right || typeof right.openTab !== 'function') return;
-        try { right.openTab(TAB_KIND); setFloatOpen(false); } catch { /* ignore */ }
+        try { right.openTab(TAB_KIND); } catch { /* ignore */ }
       };
-      const collapseToFloat = () => {
+      const collapseSidebar = () => {
         const right = rightbar();
         if (right && typeof right.toggleExpanded === 'function') { try { right.toggleExpanded(); } catch { /* ignore */ } }
-        setFloatOpen(true);
       };
 
       // -------------------------------------------------------------- conversation
@@ -3661,7 +3649,7 @@ ${MULTILINE_CSS}
           : null,
         variant === 'float'
           ? h('button', { type: 'button', className: 'expand', id: 'ftExpandAll', title: '展开完整侧边栏', 'aria-label': '展开完整侧边栏', onClick: openInSidebar }, h(PanelLeftGlyph))
-          : h('button', { type: 'button', className: 'expand', id: 'rpCollapseBtn', title: '收起侧边栏', 'aria-label': '收起侧边栏', onClick: collapseToFloat }, h(PanelLeftGlyph))
+          : h('button', { type: 'button', className: 'expand', id: 'rpCollapseBtn', title: '收起侧边栏', 'aria-label': '收起侧边栏', onClick: collapseSidebar }, h(PanelLeftGlyph))
       );
       const protoHead = h('div', { className: 'fc-head' }, devSwitch, h('span', { className: 'sp' }), headActions);
 
@@ -3889,7 +3877,7 @@ ${MULTILINE_CSS}
       return h('div', { className: 'dsh-todo-proto ' + (variant === 'page' ? 'dsh-todo-proto-page' : 'dsh-todo-proto-panel'), ref: rootRef, 'data-dsh-todo-skin': skin, 'data-dsh-todo-skin-mode': skinMode, style: { colorScheme: skin } },
         h('style', null, PROTO_CSS), h('style', null, CSS),
         h('div', { className: 'right-panel', id: 'rightPanel' },
-          h('div', { className: 'rp-head' }, protoHead, h('span', { className: 'close', id: 'panelClose', title: '关闭面板', role: 'button', onClick: collapseToFloat }, '×')),
+          h('div', { className: 'rp-head' }, protoHead, h('span', { className: 'close', id: 'panelClose', title: '关闭面板', role: 'button', onClick: collapseSidebar }, '×')),
           h('div', { className: 'rp-body' }, protoWS, protoSummary, protoActive, protoDone, protoTrash, undoEl, pageFooter),
           dialogsEl
         ),
@@ -4369,7 +4357,7 @@ ${MULTILINE_CSS}
 .dsh-todo-hc-dot[data-status="attention"],.dsh-todo-hc-dot-fallback[data-status="attention"]{color:var(--dsw-alias-state-warn-primary)}
 .dsh-todo-hc-dot[data-status="failed"],.dsh-todo-hc-dot-fallback[data-status="failed"]{color:var(--dsw-alias-state-error-primary)}
 .dsh-todo-hc-dot[data-status="done"],.dsh-todo-hc-dot-fallback[data-status="done"]{color:var(--dsw-alias-state-success-primary)}
-.dsh-todo-hc-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;text-align:left;border:0;background:transparent;padding:0;font-size:12.5px;color:inherit}
+.dsh-todo-hc-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;text-align:left;border:0;background:transparent;padding:0;font-size:12px;color:inherit}
 .dsh-todo-hc-title:hover{text-decoration:underline;text-underline-offset:2px}
 .dsh-todo-hc-title:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
 .dsh-todo-hc-row.done .dsh-todo-hc-title{text-decoration:line-through;color:var(--dsw-alias-label-tertiary)}
@@ -4589,7 +4577,6 @@ ${MULTILINE_CSS}
       const ctx = props.ctx;
       const t = useLocaleTick(ctx);
       const shown = useSyncExternalStore(subscribeFloat, getFloatOpen);
-      const rightOpen = useSyncExternalStore(subscribeRightExpanded, getRightExpanded);
       const snap = useSyncExternalStore(subscribeStore, getSnap);
       const state = snap.state ? withDevices(snap.state) : null;
       const titleTitles = useSyncExternalStore(subscribeIslandTitles, getIslandTitles);
@@ -4600,9 +4587,11 @@ ${MULTILINE_CSS}
       const hasPending = parts.some((p) => p.count > 0);
       const islandSig = parts.map((p) => p.key + ':' + p.count).join('|');
       useEffect(() => { syncIslandTitles(parts); }, [islandSig]);
-      const active = shown && !rightOpen;
+      // The top-right button only mirrors and toggles the floating window;
+      // DSH's right sidebar has its own native toggle and is never affected.
+      const active = shown;
       const label = t('title');
-      const onClick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (rightOpen) return; toggleFloat(); };
+      const onClick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); toggleFloat(); };
 
       const glowRef = useRef(null);
       const trackRef = useRef(null);
@@ -4763,31 +4752,38 @@ ${MULTILINE_CSS}
 .dsh-todo-dock-head.p3 .dsh-todo-dock-check{border-color:var(--dsw-alias-state-error-primary,#ec1313)}
 .dsh-todo-dock-head.p2 .dsh-todo-dock-check{border-color:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .dsh-todo-dock-head.p1 .dsh-todo-dock-check{border-color:var(--dsw-alias-brand-primary,#4176e6)}
-.dsh-todo-dock-title{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-todo-dock-edit{flex:1;min-width:0;width:100%;font:inherit;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary,#1d1d1f);background:var(--dsw-alias-bg-base,#fff);border:0;border-radius:4px;outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:0;padding:0 2px;margin:0}
+.dsh-todo-dock-title{flex:1;min-width:0;font-size:12px;line-height:20px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-todo-dock-edit{flex:1;min-width:0;width:100%;font:inherit;font-size:12px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary,#1d1d1f);background:var(--dsw-alias-bg-base,#fff);border:0;border-radius:4px;outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:0;padding:0 2px;margin:0}
 .dsh-todo-dock-tools{display:inline-grid;align-items:center;justify-items:end;flex:none}
 .dsh-todo-dock-tools>.dsh-todo-dock-icons,.dsh-todo-dock-tools>.dsh-todo-dock-count{grid-area:1/1}
-.dsh-todo-dock-count{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary,#9aa0a8);font-variant-numeric:tabular-nums}
-.dsh-todo-dock-icons{display:inline-flex;align-items:center;gap:0;opacity:0;pointer-events:none;transition:opacity .12s}
-.dsh-todo-dock-head:hover .dsh-todo-dock-icons,.dsh-todo-dock-head:focus-within .dsh-todo-dock-icons{opacity:1;pointer-events:auto}
+.dsh-todo-dock-count{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary,#9aa0a8);font-variant-numeric:tabular-nums;pointer-events:none}
+.dsh-todo-dock-icons{display:inline-flex;align-items:center;flex-wrap:nowrap;gap:0;opacity:0;transition:opacity .12s}
+.dsh-todo-dock-head:hover .dsh-todo-dock-icons,.dsh-todo-dock-head:focus-within .dsh-todo-dock-icons{opacity:1}
 .dsh-todo-dock-head:hover .dsh-todo-dock-count,.dsh-todo-dock-head:focus-within .dsh-todo-dock-count{opacity:0}
 .dsh-todo-dock-icon{appearance:none;border:0;background:transparent;padding:0;width:16px;height:16px;display:grid;place-items:center;flex:none;border-radius:4px;cursor:pointer;color:var(--dsw-alias-label-tertiary,#9aa0a8);opacity:.8}
 .dsh-todo-dock-icon:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-brand-primary,#4176e6);opacity:1}
 .dsh-todo-dock-icon svg{display:block;width:13px;height:13px}
 .dsh-todo-dock-icon.dsh-todo-dock-add svg{width:12px;height:12px}
-.dsh-todo-dock-icon.dsh-todo-dock-prio svg{width:3px;height:14px}
+.dsh-todo-dock-icon.dsh-todo-dock-prio{display:inline-flex;align-items:center;justify-content:center;gap:1px}
+.dsh-todo-dock-icon.dsh-todo-dock-prio svg{width:3px;height:14px;display:block;flex:none}
 .dsh-todo-dock-icon.dsh-todo-dock-prio.p3{color:var(--dsw-alias-state-error-primary,#ec1313);opacity:1}
 .dsh-todo-dock-icon.dsh-todo-dock-prio.p2{color:var(--dsw-alias-state-warn-primary,#f59e0b);opacity:1}
 .dsh-todo-dock-icon.dsh-todo-dock-prio.p1{color:var(--dsw-alias-brand-primary,#4176e6);opacity:1}
 .dsh-todo-dock-icon.is-on{color:var(--dsw-alias-brand-primary,#4176e6);opacity:1}
 .dsh-todo-dock-list{border-top:1px solid var(--dsw-alias-border-l1,#e6e7ea);padding:5px 6px 6px 39px;display:flex;flex-direction:column;gap:1px;max-height:200px;overflow-y:auto}
 .dsh-todo-dock-subrow{display:flex;align-items:center;gap:9px;padding:5px 8px;min-height:28px;cursor:default}
-.dsh-todo-dock-subtitle{flex:1;min-width:0;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+.dsh-todo-dock-subtitle{flex:1;min-width:0;font-size:12px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
 .dsh-todo-dock-sub.is-empty .dsh-todo-dock-subtitle{color:var(--dsw-alias-label-tertiary,#9aa0a8)}
 .dsh-todo-dock-sub.is-done .dsh-todo-dock-subtitle{color:var(--dsw-alias-label-tertiary,#9aa0a8);text-decoration:line-through}
-.dsh-todo-dock-sub .dsh-todo-dock-edit{font-size:14px;line-height:20px;font-weight:400}
+.dsh-todo-dock-sub .dsh-todo-dock-edit{font-size:12px;line-height:20px;font-weight:400}
 .dsh-todo-dock button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:1px}
 .dsh-todo-dock-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1200;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1d1d1f;color:#fff;font-size:12px;line-height:20px;box-shadow:0 6px 20px rgba(0,0,0,.18);pointer-events:none}
+.dsh-todo-dock-undo{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1200;max-width:70vw;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;background:#1d1d1f;color:#fff;font-size:12px;line-height:20px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.dsh-todo-dock-undo-txt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-todo-dock-undo-count{flex:none;opacity:.65;font-variant-numeric:tabular-nums}
+.dsh-todo-dock-undo-btn{appearance:none;border:0;background:transparent;padding:0;margin:0;flex:none;color:#9ec1ff;font:inherit;font-weight:600;cursor:pointer}
+.dsh-todo-dock-undo-btn:hover{text-decoration:underline}
+.dsh-todo-dock-undo-btn:focus-visible{outline:2px solid #9ec1ff;outline-offset:2px;border-radius:3px}
 @media (prefers-reduced-motion:reduce){.dsh-todo-proto *,.dsh-todo-proto *::before,.dsh-todo-proto *::after,.dsh-todo-dock *,.dsh-todo-dock *::before,.dsh-todo-dock *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}
 ${MULTILINE_CSS}
     `;
@@ -4845,7 +4841,7 @@ ${MULTILINE_CSS}
     const AI_CONV_CSS = `
 .dsh-todo-ai-conv.dsh-todo-ai-conv{width:min(860px,100%);height:min(760px,calc(100dvh - 48px));max-height:none;padding:0;gap:0;background:var(--dsw-alias-bg-base);border-radius:var(--dsw-radius-panel)}
 .dsh-todo-ai-conv .dsh-todo-ai-head{display:flex;align-items:center;gap:8px;flex:none;min-height:48px;padding:0 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.dsh-todo-ai-conv .dsh-todo-ai-head .dsh-todo-ai-ttl{flex:1;min-width:0;font-size:14px;font-weight:500;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-todo-ai-conv .dsh-todo-ai-head .dsh-todo-ai-ttl{flex:1;min-width:0;font-size:12px;font-weight:500;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-ai-conv .dsh-todo-ai-head .dsh-todo-ai-status{font-size:11.5px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-todo-ai-conv .dsh-todo-ai-head .dsh-todo-ai-btn{flex:none;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
 .dsh-todo-ai-conv .dsh-todo-ai-head .dsh-todo-ai-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
@@ -4869,6 +4865,10 @@ ${MULTILINE_CSS}
     // Tasks whose title was seeded into the dialog's native composer; cleared
     // when an unsent dialog closes so DSH's official New-Session input stays empty.
     const aiConvPrefilled = new Set();
+    // Seeds written into an already-used parent conversation (sessionId →
+    // seeded subtask title). They still have to be cleared on an unsent close
+    // even though `hasSent` is true, but only while the draft is untouched.
+    const aiConvInheritedPrefilled = new Map();
     function emitAiConv() {
       aiConvListeners.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
     }
@@ -4888,6 +4888,41 @@ ${MULTILINE_CSS}
       aiConvState.request = null;
       emitAiConv();
     }
+    /**
+     * Which DSH session a task should open: its own durable `sessionId`
+     * first; otherwise the nearest ancestor task that is already linked to a
+     * conversation (subtasks reuse their parent's conversation).
+     */
+    function resolveAiConvSession(st, loc) {
+      const node = loc && loc.node;
+      if (node && typeof node.sessionId === 'string' && node.sessionId) {
+        return { sessionId: node.sessionId, inherited: false };
+      }
+      const roots = loc && loc.proj ? loc.proj.roots : null;
+      if (!node || !Array.isArray(roots)) return { sessionId: null, inherited: false };
+      let found = null;
+      (function walk(nodes, trail) {
+        for (const n of nodes) {
+          if (found) return true;
+          if (n && n.id === node.id) {
+            for (let i = trail.length - 1; i >= 0; i--) {
+              const a = trail[i];
+              if (a && typeof a.sessionId === 'string' && a.sessionId) {
+                found = { sessionId: a.sessionId, inherited: true };
+                break;
+              }
+            }
+            return true;
+          }
+          if (n && Array.isArray(n.subs) && n.subs.length) {
+            if (walk(n.subs, trail.concat(n))) return true;
+          }
+        }
+        return false;
+      })(roots, []);
+      return found || { sessionId: null, inherited: false };
+    }
+
     /** Single entry point used by every task title click / chat icon. */
     function openAiConv(node) {
       if (!node) return;
@@ -4906,13 +4941,18 @@ ${MULTILINE_CSS}
         const r = locateAcross(s, node.id);
         if (r) markReadObj(r.node);
       });
-      aiConvState.request = {
+      const session = resolveAiConvSession(st, loc);
+      const request = {
         nodeId: node.id,
         title,
-        sessionId: typeof node.sessionId === 'string' && node.sessionId ? node.sessionId : null,
+        sessionId: session.sessionId,
         dshWorkspaceId: loc.proj.dshWorkspaceId || '',
         dshCwd: loc.proj.dshCwd || ''
       };
+      // Subtasks open their parent task's conversation and still prefill their
+      // own title, even when that conversation has already been sent to.
+      if (session.inherited) request.inheritedSession = true;
+      aiConvState.request = request;
       emitAiConv();
     }
     function expandRelatedInState(s, id) {
@@ -5066,15 +5106,21 @@ ${MULTILINE_CSS}
         } catch { return null; }
       }, [ctx]);
 
-      /** Seed the task title into the dialog's own composer for a blank session. */
-      const fillDialogDraft = useCallback((sessionId, title, retained) => {
+      /**
+       * Seed the task title into the dialog's own composer. A task's own
+       * session only receives the seed while still blank; an inherited
+       * parent conversation (`force`) always gets the subtask title when its
+       * composer is empty, regardless of its existing history.
+       */
+      const fillDialogDraft = useCallback((sessionId, title, retained, force) => {
         if (!title || aiConvPrefilled.has(sessionId)) return;
-        if (aiConvSessionHasSent(ctx, sessionId, retained)) return;
+        if (!force && aiConvSessionHasSent(ctx, sessionId, retained)) return;
         const input = inputForSession(sessionId);
         if (!input || String(input.state.getSnapshot().draft).trim() !== '') return;
         input.setDraft(title);
         input.focus();
         aiConvPrefilled.add(sessionId);
+        if (force) aiConvInheritedPrefilled.set(sessionId, title);
       }, [ctx, inputForSession]);
 
       /**
@@ -5129,7 +5175,7 @@ ${MULTILINE_CSS}
               try {
                 bound = { sessionId: req.sessionId, nodeId: req.nodeId };
                 await bindSession(req.sessionId);
-                fillDialogDraft(req.sessionId, req.title, refObj.current);
+                fillDialogDraft(req.sessionId, req.title, refObj.current, req.inheritedSession === true);
                 return;
               }
               catch { bound = null; /* stale session id: fall through and create a fresh one */ }
@@ -5167,7 +5213,20 @@ ${MULTILINE_CSS}
           keepDialogSession.current = false;
           const owned = dialogOwnedRef.current === sid;
           if (owned) dialogOwnedRef.current = null;
-          if (sent || keep) aiConvPrefilled.delete(sid);
+          const seededTitle = aiConvInheritedPrefilled.get(sid);
+          const inheritedSeed = seededTitle !== undefined;
+          if (inheritedSeed) aiConvInheritedPrefilled.delete(sid);
+          if (inheritedSeed) {
+            // The seed belongs to the parent's already-sent conversation:
+            // never archive it, but clear the unsent subtask title.
+            if (keep) aiConvPrefilled.delete(sid);
+            else {
+              const input = inputForSession(sid);
+              const draft = input ? String(input.state.getSnapshot().draft) : '';
+              if (!input || draft.trim() === String(seededTitle).trim()) clearDialogDraft(sid, owned);
+              else aiConvPrefilled.delete(sid);
+            }
+          } else if (sent || keep) aiConvPrefilled.delete(sid);
           else clearDialogDraft(sid, owned);
           mutateStore((s) => {
             let changed = false;
@@ -5309,6 +5368,8 @@ ${MULTILINE_CSS}
       const [draft, setDraft] = useState('');
       const [pendingId, setPendingId] = useState(null);
       const [toast, setToast] = useState('');
+      const [undo, setUndo] = useState(null);
+      const [, setUndoTick] = useState(0);
       const rootRef = useRef(null);
       const toastTimer = useRef(null);
       const editIdRef = useRef(null);
@@ -5329,8 +5390,40 @@ ${MULTILINE_CSS}
         if (el) { try { el.focus(); el.select(); } catch { /* ignore */ } }
         return undefined;
       }, [editId]);
+      useEffect(() => {
+        if (!undo) return undefined;
+        const timer = setInterval(() => {
+          if (Date.now() >= undo.deadline) setUndo(null);
+          else setUndoTick((x) => x + 1);
+        }, 100);
+        return () => clearInterval(timer);
+      }, [undo]);
+      useEffect(() => {
+        setUndo((cur) => (cur && cur.sessionId !== sessionId ? null : cur));
+      }, [sessionId]);
 
-      if (!root || isNewSessionPage(sessionSnap)) return null;
+      const renderUndoPrompt = () => {
+        if (!undo || undo.sessionId !== sessionId) return null;
+        const remaining = Math.max(0, undo.deadline - Date.now());
+        const node = h(React.Fragment, null,
+          h('style', { key: 'undo-css' }, DOCK_CSS),
+          h('div', {
+            key: 'undo', className: 'dsh-todo-dock-undo'
+          },
+            h('span', { className: 'dsh-todo-dock-undo-txt', role: 'status', 'aria-live': 'polite' },
+              t('taskDeleted') + (undo.entry && undo.entry.label ? '：' + undo.entry.label : '')),
+            h('span', { className: 'dsh-todo-dock-undo-count', 'aria-hidden': 'true' },
+              Math.ceil(remaining / 1000) + ' ' + t('secondsShort')),
+            h('button', {
+              type: 'button', className: 'dsh-todo-dock-undo-btn',
+              onClick: () => restoreDockUndo(undo.entry)
+            }, t('undo'))
+          )
+        );
+        return createPortal && typeof document !== 'undefined' ? createPortal(node, document.body) : node;
+      };
+
+      if (!root || isNewSessionPage(sessionSnap)) return renderUndoPrompt();
 
       const title = root.title || t('untitled');
       const subs = dockSubsOf(root);
@@ -5396,17 +5489,34 @@ ${MULTILINE_CSS}
         });
         showDockToast(next ? ('优先级：' + PRIO_LABEL[next]) : '已清除优先级');
       };
+      function restoreDockUndo(entry) {
+        let restored = false;
+        mutateStore((s) => {
+          for (const d of s.devices || []) {
+            for (const p of d.projects || []) {
+              const res = restoreEntryInProject(p, entry);
+              if (res.ok) { restored = true; return; }
+              if (res.orphan) return;
+            }
+          }
+        });
+        setUndo(null);
+        if (restored) {
+          showDockToast(t('dockRestoreToast', { title: entry.label || t('untitled') }));
+        }
+      }
       const deleteNodeById = (id) => {
-        let label = '';
+        let entry = null;
         mutateStore((s) => {
           const r = locateAcross(s, id); if (!r) return;
           const node = r.loc.arr.splice(r.loc.index, 1)[0];
-          label = node.title || '';
+          const label = node.title || '';
           r.proj.trash = Array.isArray(r.proj.trash) ? r.proj.trash : [];
-          r.proj.trash.push({ label: label || '任务', at: Date.now(), parentId: r.loc.parentId, index: r.loc.index, node });
+          entry = { label: label || '任务', at: Date.now(), parentId: r.loc.parentId, index: r.loc.index, node };
+          r.proj.trash.push(entry);
         });
         if (editIdRef.current === id) endEdit();
-        if (label) showDockToast(t('taskDeleted') + '：' + label);
+        if (entry) setUndo({ entry, deadline: Date.now() + 5000, sessionId });
       };
       const onTitleKeyDown = (e, node, isRoot) => {
         if (e.key === 'Escape') {
@@ -5678,12 +5788,10 @@ ${MULTILINE_CSS}
       const skinMode = useSyncExternalStore(subscribeSkinMode, getSkinMode);
       const floatSkin = resolveSkinColor(skinMode, useDshSkinScheme(props.useTheme));
       const open = useSyncExternalStore(subscribeFloat, getFloatOpen);
-      const rightOpen = useSyncExternalStore(subscribeRightExpanded, getRightExpanded);
       const conversation = props.usePanelInfo ? props.usePanelInfo((info) => info.activePanelId === null) : true;
       const [layout, setLayout] = useState(null);
       const [maximized, setMaximized] = useState(false);
       const prevNarrow = useRef(null);
-      const prevRight = useRef(null);
 
       // always measure (even when hidden) — window width decides docked vs narrow
       useEffect(() => {
@@ -5697,7 +5805,10 @@ ${MULTILINE_CSS}
           if (!next) { setLayout(null); return; }
           setLayout((prev) => (sameLayout(prev, next) ? prev : next));
           const was = prevNarrow.current;
-          if (next.narrow && was !== true) setFloatOpen(false);        // narrow: default collapsed
+          // Only collapse on the very first narrow measurement (default state).
+          // Once the user has opened the float, a layout change (e.g. opening the
+          // DSH right sidebar) must not silently hide it.
+          if (next.narrow && was === null) setFloatOpen(false);
           if (!next.narrow && was === true) setFloatOpen(true);        // wide again: auto re-dock
           prevNarrow.current = next.narrow;
         };
@@ -5725,17 +5836,11 @@ ${MULTILINE_CSS}
         };
       }, [conversation]);
 
-      // collapsing the right sidebar returns to the floating card
+      // Maximizing only changes the float's footprint. Closing the float
+      // returns the next float to docked, independently of the right sidebar.
       useEffect(() => {
-        if (prevRight.current === true && !rightOpen) setFloatOpen(true);
-        prevRight.current = rightOpen;
-      }, [rightOpen]);
-
-      // Maximizing only changes the float's footprint. Closing the float or
-      // handing over to the DSH right sidebar returns the next float to docked.
-      useEffect(() => {
-        if (!open || rightOpen) setMaximized(false);
-      }, [open, rightOpen]);
+        if (!open) setMaximized(false);
+      }, [open]);
 
       // A maximized float behaves as an in-place overlay: Esc restores the
       // normal card (it does not close the float).
@@ -5747,16 +5852,25 @@ ${MULTILINE_CSS}
       }, [maximized]);
 
       // overlay: click outside / Esc closes; pointer inside the overlay does not
-      const overlayOpen = !!(open && layout && layout.narrow && conversation && !rightOpen && !maximized);
+      const overlayOpen = !!(open && layout && layout.narrow && conversation && !maximized);
       useEffect(() => {
         if (!overlayOpen) return undefined;
         const onDown = (e) => {
           const path = e.composedPath ? e.composedPath() : [];
           if (path.some((el) => el && el.classList && el.classList.contains('dsh-todo-float'))) return;
           if (path.some((el) => el && el.getAttribute && el.getAttribute('data-dsh-todo-toggle'))) return;
+          // DSH's right sidebar is an independent surface: interacting with or
+          // collapsing it must never dismiss the floating card.
+          if (path.some((el) => el && typeof el.hasAttribute === 'function'
+            && (el.hasAttribute('data-sidebar-right-panel') || el.hasAttribute('data-sidebar-right-toggle')))) return;
           setFloatOpen(false);
         };
-        const onKey = (e) => { if (e.key === 'Escape') setFloatOpen(false); };
+        const onKey = (e) => {
+          if (e.key !== 'Escape') return;
+          const target = e.target;
+          if (target && typeof target.closest === 'function' && target.closest('[data-sidebar-right-panel]')) return;
+          setFloatOpen(false);
+        };
         document.addEventListener('mousedown', onDown, true);
         document.addEventListener('keydown', onKey, true);
         return () => {
@@ -5765,7 +5879,7 @@ ${MULTILINE_CSS}
         };
       }, [overlayOpen]);
 
-      if (!open || !conversation || !layout || rightOpen) return null;
+      if (!open || !conversation || !layout) return null;
       const maxed = !!(maximized && layout.maximize);
       const style = maxed
         ? {
@@ -5995,7 +6109,7 @@ ${MULTILINE_CSS}
   }
 .dsh-todo-master .parent-row-top{display:flex;align-items:flex-start;gap:7px}
 .dsh-todo-master .parent-title{
-    flex:1;min-width:0;font-size:14px;line-height:1.4;font-weight:550;color:var(--fg);
+    flex:1;min-width:0;font-size:12px;line-height:1.4;font-weight:550;color:var(--fg);
     overflow-wrap:anywhere;transition:color .15s ease;
   }
 .dsh-todo-master .parent-item.is-selected .parent-title{font-weight:650;color:#193a76}
@@ -6173,7 +6287,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .subtask-row.is-done .sub-check .sbox svg{opacity:1;transform:scale(1)}
 .dsh-todo-master .subtask-row.is-done .sub-check:hover .sbox{background:#646c79;border-color:#646c79}
 .dsh-todo-master .sub-title{
-    flex:1;min-width:0;padding-top:4px;font-size:14px;line-height:1.5;color:var(--fg);
+    flex:1;min-width:0;padding-top:4px;font-size:12px;line-height:1.5;color:var(--fg);
     overflow-wrap:anywhere;transition:color .15s ease;
   }
 .dsh-todo-master .subtask-row.is-done .sub-title{color:#646b77}
@@ -6259,7 +6373,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .filter-tabs{margin:8px 12px 4px;height:32px}
 .dsh-todo-master .parent-list{padding:2px 8px 8px 10px;gap:2px}
 .dsh-todo-master .parent-item{padding:7px 8px 7px 3px}
-.dsh-todo-master .parent-title{font-size:14px}
+.dsh-todo-master .parent-title{font-size:12px}
 .dsh-todo-master .parent-meta{margin-top:4px}
 .dsh-todo-master .parent-chev{height:17px}
 .dsh-todo-master .child-head{height:46px}
@@ -6272,7 +6386,7 @@ ${MULTILINE_CSS}
 .dsh-todo-master .sub-list-head{margin:11px 4px 4px}
 .dsh-todo-master .subtask-row{padding:4px 5px 4px 2px}
 .dsh-todo-master .sub-check{width:26px;height:26px}
-.dsh-todo-master .sub-title{padding-top:3px;font-size:14px}
+.dsh-todo-master .sub-title{padding-top:3px;font-size:12px}
 .dsh-todo-master .sub-del{width:26px;height:26px}
 .dsh-todo-master .detail-foot{margin-top:8px;padding-top:7px}}
 @media (prefers-reduced-motion:reduce){.dsh-todo-master *,.dsh-todo-master *::before,.dsh-todo-master *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}
@@ -8130,15 +8244,6 @@ ${MULTILINE_CSS}
           () => scope.sidebarRightTabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => t('title') }),
           'dsh-todo: sidebar tab type'
         );
-        scope.effect(() => {
-          const tick = () => {
-            try { setRightExpanded(!!(scope.sidebarRight && typeof scope.sidebarRight.isExpanded === 'function' && scope.sidebarRight.isExpanded())); }
-            catch { setRightExpanded(false); }
-          };
-          tick();
-          const id = setInterval(tick, 400);
-          return () => clearInterval(id);
-        }, 'dsh-todo: right sidebar state');
         scope.slots.inject('sidebar.right.pane.tab', () =>
           scope.slots.register(
             { name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS },

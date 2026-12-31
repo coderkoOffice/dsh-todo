@@ -1864,28 +1864,34 @@ test('workspace icon dialog: choosing a file runs the real read→resize→store
   assert.ok(h.byId('wsIconRemoveBtn'), 'after upload the dialog offers Remove and Change');
   assert.equal(h.byId('wsIconPickBtn').children.includes('wsIconReplace'), true);
 });
-test('task-title typography: task titles match DSH default 14px; larger headings scale up and bolden', () => {
+test('task-title typography: task titles are 12px; larger headings scale up and bolden', () => {
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-  // Every task-title row (master page, float/sidebar, dock, compact-height) is 14px.
+  // Every task-title row (master page, float/sidebar, dock, compact-height) is 12px.
   for (const re of [
-    /\.dsh-todo-master \.parent-title\{[\s\S]{0,120}?font-size:14px/,
-    /\.dsh-todo-master \.sub-title\{[\s\S]{0,120}?font-size:14px/,
-    /\.dsh-todo-master \.parent-title\{font-size:14px\}/,
-    /\.dsh-todo-master \.sub-title\{padding-top:3px;font-size:14px\}/,
-    /\.dsh-todo-proto \.ft-ghead \.gt\{font-size:14px/,
-    /\.dsh-todo-proto \.ft-sub \.st\{[^}]*font-size:14px/,
-    /\.dsh-todo-proto \.ft-bhead \.bn\{font-size:14px/,
-    /\.dsh-todo-proto \.ft-bsubs \.ft-sub \.st, \.dsh-todo-proto \.ft-bsubs \.ft-ghead \.gt\{font-size:14px\}/,
-    /\.dsh-todo-proto \.ft-done-item\{[^}]*font-size:14px/,
-    /\.dsh-todo-proto \.ft-trash-item\{[^}]*font-size:14px/,
-    /\.dsh-todo-dock-title\{[^}]*font-size:14px/,
-    /\.dsh-todo-dock-subtitle\{[^}]*font-size:14px/,
-    /\.dsh-todo-proto \.remind-task\{font-size:14px/,
-    /\.dsh-todo-proto \.ra-task\{[^}]*font-size:14px/,
-    /\.dsh-todo-proto \.conv-sub \.stxt\{[^}]*font-size:14px/,
-    /\.dsh-todo-dialog-title\{font-size:14px/
+    /\.dsh-todo-master \.parent-title\{[\s\S]{0,120}?font-size:12px/,
+    /\.dsh-todo-master \.sub-title\{[\s\S]{0,120}?font-size:12px/,
+    /\.dsh-todo-master \.parent-title\{font-size:12px\}/,
+    /\.dsh-todo-master \.sub-title\{padding-top:3px;font-size:12px\}/,
+    /\.dsh-todo-proto \.ft-ghead \.gt\{font-size:12px/,
+    /\.dsh-todo-proto \.ft-sub \.st\{[^}]*font-size:12px/,
+    /\.dsh-todo-proto \.ft-bhead \.bn\{font-size:12px/,
+    /\.dsh-todo-proto \.ft-bsubs \.ft-sub \.st, \.dsh-todo-proto \.ft-bsubs \.ft-ghead \.gt\{font-size:12px\}/,
+    /\.dsh-todo-proto \.ft-done-item\{[^}]*font-size:12px/,
+    /\.dsh-todo-proto \.ft-trash-item\{[^}]*font-size:12px/,
+    /\.dsh-todo-dock-title\{[^}]*font-size:12px/,
+    /\.dsh-todo-dock-edit\{[^}]*font-size:12px/,
+    /\.dsh-todo-dock-subtitle\{[^}]*font-size:12px/,
+    /\.dsh-todo-dock-sub \.dsh-todo-dock-edit\{font-size:12px/,
+    /\.dsh-todo-proto \.remind-task\{font-size:12px/,
+    /\.dsh-todo-proto \.ra-task\{[^}]*font-size:12px/,
+    /\.dsh-todo-proto \.conv-sub \.stxt\{[^}]*font-size:12px/,
+    /\.dsh-todo-dialog-title\{font-size:12px/,
+    /\.dsh-todo-remind-task\{font-size:12px/,
+    /\.dsh-todo-embed \.dsh-todo-title\{font-size:12px\}/,
+    /\.dsh-todo-ai-conv \.dsh-todo-ai-head \.dsh-todo-ai-ttl\{[^}]*font-size:12px/,
+    /\.dsh-todo-hc-title\{[^}]*font-size:12px/
   ]) assert.match(src, re);
-  // Big headings are larger and bolder than the 14px task titles.
+  // Big headings are larger and bolder than the 12px task titles.
   assert.match(src, /\.dsh-todo-master \.main-head \.ttl\{font-size:20px;line-height:28px;font-weight:700;/);
   assert.match(src, /\.dsh-todo-master \.pane-head h2\{margin:0;font-size:16px;font-weight:700;/);
   assert.match(src, /\.dsh-todo-master \.child-head h3\{margin:0;font-size:16px;font-weight:700;/);
@@ -1896,7 +1902,7 @@ test('task-title typography: task titles match DSH default 14px; larger headings
   assert.match(src, /\.dsh-todo-proto \.modal-head \.ttl\{font-size:16px;font-weight:700;/);
   assert.match(src, /\.dsh-todo-proto \.confirm-title\{font-size:16px;font-weight:700;/);
   assert.match(src, /\.dsh-todo-proto \.ra-title\{font-size:16px;font-weight:700\}/);
-  // Compact-height rules keep the 14px task titles and only scale the headings.
+  // Compact-height rules keep the 12px task titles and only scale the headings.
   assert.match(src, /\.dsh-todo-master \.pane-head h2\{font-size:15px\}/);
   assert.match(src, /\.dsh-todo-master \.detail-title\{font-size:20px;margin-bottom:6px\}/);
 });

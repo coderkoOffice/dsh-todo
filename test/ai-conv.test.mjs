@@ -391,6 +391,109 @@ test('an already-sent session is reused without filling the task title into the 
   assert.deepEqual(plain(hooks.focusCalls), []);
 });
 
+test('subtask opens its parent task conversation and prefills the subtask title even when the parent conversation has history', async () => {
+  const { hmod, rt, hooks, ctx, store } = setup();
+  loadClientFindPath = hmod.__test.findPath;
+  const root = nodeOf(store.snap.state, 't1');
+  root.subs = [{ id: 's1', title: '子任务甲', done: false, open: false, prio: 0, subs: [] }];
+  hmod.__test.openAiConv(nodeOf(store.snap.state, 's1'));
+  const req = hmod.__test.getAiConvRequest();
+  assert.equal(req.title, '子任务甲');
+  assert.equal(req.sessionId, 'sess-existing', 'subtask reuses the linked parent session');
+  assert.equal(req.inheritedSession, true, 'marks the request as an inherited parent conversation');
+  makeRuntime(rt, () => hmod.__test.getAiConvRequest());
+  const props = {
+    ctx,
+    SessionProvider: ({ session, children }) => ({ type: 'SessionProvider', props: { session }, children: [children] }),
+    renderSlot() { return null; }
+  };
+  rt.render(() => hmod.__test.TodoAiConvDialog(props));
+  await flush();
+  assert.deepEqual(plain(hooks.retains), [{ id: 'sess-existing', opts: { source: 'controllerOperation', facets: { conversation: true } } }]);
+  assert.deepEqual(plain(hooks.connects), [], 'does not create a new session for the subtask');
+  assert.deepEqual(plain(hooks.fillCalls), [{ id: 'sess-existing', text: '子任务甲' }],
+    'the already-sent parent conversation still receives the subtask title');
+  assert.ok(hooks.focusCalls.includes('sess-existing'));
+  const tree = rt.render(() => hmod.__test.TodoAiConvDialog(props));
+  tree.props.onClose();
+  rt.dispose();
+  await flush();
+  assert.deepEqual(plain(hooks.fillCalls), [
+    { id: 'sess-existing', text: '子任务甲' },
+    { id: 'sess-existing', text: '' }
+  ], 'an unsent close clears the seeded subtask title from the parent composer');
+  assert.deepEqual(plain(hooks.archives), [], 'the parent task conversation is never archived');
+  assert.equal(nodeOf(store.snap.state, 't1').sessionId, 'sess-existing');
+});
+
+test('an edited draft in the inherited parent conversation is not wiped when the dialog closes', async () => {
+  const { hmod, rt, hooks, ctx, store } = setup();
+  loadClientFindPath = hmod.__test.findPath;
+  const root = nodeOf(store.snap.state, 't1');
+  root.subs = [{ id: 's1', title: '子任务甲', done: false, open: false, prio: 0, subs: [] }];
+  hmod.__test.openAiConv(nodeOf(store.snap.state, 's1'));
+  makeRuntime(rt, () => hmod.__test.getAiConvRequest());
+  const props = {
+    ctx,
+    SessionProvider: ({ session, children }) => ({ type: 'SessionProvider', props: { session }, children: [children] }),
+    renderSlot() { return null; }
+  };
+  rt.render(() => hmod.__test.TodoAiConvDialog(props));
+  await flush();
+  assert.deepEqual(plain(hooks.fillCalls), [{ id: 'sess-existing', text: '子任务甲' }]);
+  hooks.drafts['sess-existing'] = '用户改写后的草稿';
+  const tree = rt.render(() => hmod.__test.TodoAiConvDialog(props));
+  tree.props.onClose();
+  rt.dispose();
+  await flush();
+  assert.equal(hooks.drafts['sess-existing'], '用户改写后的草稿', 'user edits survive closing the inherited dialog');
+  assert.deepEqual(plain(hooks.fillCalls), [{ id: 'sess-existing', text: '子任务甲' }], 'no clear is written over the edit');
+});
+
+test('nested subtask takes the nearest ancestor sessionId; own sessionId still wins', () => {
+  const { hmod, store } = setup();
+  const root = nodeOf(store.snap.state, 't1');
+  root.subs = [{
+    id: 's1', title: '中间任务', done: false, open: true, prio: 0, sessionId: 'sess-blank',
+    subs: [{ id: 'g1', title: '孙任务', done: false, open: false, prio: 0, subs: [] }]
+  }, {
+    id: 's2', title: '自带会话的子任务', done: false, open: false, prio: 0, sessionId: 'sess-blank', subs: []
+  }];
+  hmod.__test.openAiConv(nodeOf(store.snap.state, 'g1'));
+  const nested = hmod.__test.getAiConvRequest();
+  assert.equal(nested.sessionId, 'sess-blank', 'nearest linked ancestor wins over the root');
+  assert.equal(nested.inheritedSession, true);
+  hmod.__test.closeAiConv();
+  hmod.__test.openAiConv(nodeOf(store.snap.state, 's2'));
+  const own = hmod.__test.getAiConvRequest();
+  assert.equal(own.sessionId, 'sess-blank', 'a subtask with its own sessionId opens its own conversation');
+  assert.equal(own.inheritedSession, undefined, 'own session is not treated as inherited');
+  hmod.__test.closeAiConv();
+});
+
+test('subtask without any linked ancestor still opens a fresh dialog session with a pending handshake', async () => {
+  const { hmod, rt, hooks, ctx, store } = setup();
+  loadClientFindPath = hmod.__test.findPath;
+  const root = nodeOf(store.snap.state, 't2');
+  root.subs = [{ id: 's1', title: '无关联子任务', done: false, open: false, prio: 0, subs: [] }];
+  hmod.__test.setAiConvWorkspaces([{ workspaceId: 'ws-1', path: '/tmp/coderko-todo' }]);
+  hmod.__test.openAiConv(nodeOf(store.snap.state, 's1'));
+  const req = hmod.__test.getAiConvRequest();
+  assert.equal(req.sessionId, null);
+  assert.equal(req.inheritedSession, undefined);
+  makeRuntime(rt, () => hmod.__test.getAiConvRequest());
+  const props = {
+    ctx,
+    SessionProvider: ({ session, children }) => ({ type: 'SessionProvider', props: { session }, children: [children] }),
+    renderSlot() { return null; }
+  };
+  rt.render(() => hmod.__test.TodoAiConvDialog(props));
+  await flush();
+  assert.deepEqual(plain(hooks.connects), ['ws-1']);
+  assert.deepEqual(plain(hooks.fillCalls), [{ id: 'sess-new', text: '无关联子任务' }]);
+  assert.deepEqual(plain(store.snap.state.pendingDialogSession), { sessionId: 'sess-new', nodeId: 's1' });
+});
+
 test('dialog mounts the native conversation right after session ready, before older history finishes', async () => {
   const { hmod, rt, ctx } = setup();
   loadClientFindPath = hmod.__test.findPath;

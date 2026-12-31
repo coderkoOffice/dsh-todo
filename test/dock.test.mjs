@@ -262,7 +262,8 @@ test('dock: Escape cancels edits, blur saves, add button appends a subtask, prio
   blur(byClass('dsh-todo-dock-edit')[0]);
   assert.equal(node('r1').subs.length, before + 1);
 
-  // Priority cycles 0 → 3 (high) and marks the state; delete moves the root to trash and hides the dock.
+  // Priority cycles 0 → 3 (high) and marks the state; delete moves the root
+  // to trash, hides the dock and offers a 5-second undo prompt instead.
   click(byClass('dsh-todo-dock-prio')[0]); render();
   assert.equal(node('r1').prio, 3);
   click(byClass('dsh-todo-dock-del')[0]); render();
@@ -271,7 +272,16 @@ test('dock: Escape cancels edits, blur saves, add button appends a subtask, prio
   assert.equal(proj.roots.some((r) => r.id === 'r1'), false);
   assert.equal(proj.trash.length, 1);
   assert.equal(proj.trash[0].node.id, 'r1');
-  assert.equal(tree, null);
+  assert.equal(byClass('dsh-todo-dock').length, 0);
+  const undoPrompt = byClass('dsh-todo-dock-undo')[0];
+  assert.ok(undoPrompt, 'the undo prompt survives the dock unmounting');
+  assert.match(textOf(undoPrompt), /任务已被删除：失焦保存/);
+  assert.ok(byClass('dsh-todo-dock-undo-btn')[0], 'the prompt offers an undo button');
+  click(byClass('dsh-todo-dock-undo-btn')[0]); render();
+  const restoredProj = store.snap.state.devices[0].projects[0];
+  assert.equal(restoredProj.roots[0].id, 'r1', 'undo restores the root at its original index');
+  assert.equal(restoredProj.trash.length, 0);
+  assert.equal(byClass('dsh-todo-dock').length, 1, 'the dock returns after undo');
 });
 
 test('dock: CSS uses the DSH user-message bubble token, white-unfilled progress and no outer stroke', () => {
@@ -289,6 +299,20 @@ test('dock: CSS uses the DSH user-message bubble token, white-unfilled progress 
     'subtask checkbox aligns with the parent title');
   assert.match(src, /\.dsh-todo-dock-head\{[^}]*padding:11px 14px 11px 6px;/, 'caret sits 6px from the left edge');
   assert.match(src, /\.dsh-todo-dock-caret\{[^}]*width:19px;height:19px;margin:-4px/, '11px layout footprint + 19px hit area');
+  assert.match(src, /\.dsh-todo-dock-icons\{[^}]*display:inline-flex[^}]*flex-wrap:nowrap/,
+    'dock action icons stay on one row');
+  assert.match(src, /\.dsh-todo-dock-count\{[^}]*pointer-events:none/,
+    'the overlapped count layer never intercepts clicks on the dock action icons');
+  assert.doesNotMatch(src, /\.dsh-todo-dock-icons\{[^}]*pointer-events:none/,
+    'dock action icons remain hit-testable without waiting for a hover style switch');
+  assert.match(src, /\.dsh-todo-dock-icon\.dsh-todo-dock-prio\{[^}]*display:inline-flex[^}]*gap:1px/,
+    'priority marks lay out horizontally instead of stacking into multiple grid rows');
+  assert.match(src, /\.dsh-todo-dock-icon\.dsh-todo-dock-prio svg\{[^}]*flex:none/,
+    'priority marks never shrink inside the horizontal row');
+  assert.match(src, /\.dsh-todo-dock-undo\{[^}]*position:fixed[^}]*bottom:24px/,
+    'the dock undo prompt is visible above the composer after the dock disappears');
+  assert.match(src, /\.dsh-todo-dock-undo-btn\{[^}]*cursor:pointer/,
+    'the undo prompt button is clickable');
 });
 
 test('new-session page: isNewSessionPage keys off blank + no prompt in flight', () => {

@@ -8,6 +8,10 @@
  *   POST /api/dsh-todo/update            → { ok, result }       body: { version, registry?, requestId? }
  *   GET  /api/dsh-todo/update/progress   → { ok, steps }        ?requestId=...
  *
+ * DSH Timeline titles: the `timeline` session projection supplies the active
+ * task tree; its `tree.title` becomes the linked todo root title and its
+ * `tasks[].title` become (nested) subtasks, append-only and deduplicated.
+ *
  * Agent tool: `todo_manage` on ctx.tools (list / add / update / delete / clear /
  * switch_workspace) over the same store — see the `todo_manage` section below.
  *
@@ -31,7 +35,7 @@ export const API_PREFIX = '/api/dsh-todo';
 // ("cannot get property ... without inject"). Kept in sync with cordis.patch.yml.
 // The boot sync uses plain host setTimeout, so the plugin does not depend on
 // DSH's timer service (renamed `timer` → `std:timer` in DSH 0.4) at all.
-export const inject = ['webServer', 'sessions', 'workspaceRegistry', 'llm', 'agentDefaultModel', 'tools'];
+export const inject = ['webServer', 'sessions', 'sessionProjections', 'workspaceRegistry', 'tools'];
 
 const MAX_DEPTH = 16;
 const MAX_NODES = 5000;
@@ -213,48 +217,27 @@ export function isMeaninglessUserMessage(text) {
 }
 
 // ---------------------------------------------------------------------------
-// AI-assisted title / subtask refinement.
+// DSH Timeline title / subtask sync.
 //
 // Title ownership: `titleSource` records who last set a node's title.
-//   - 'user' — the user typed/edited it; no automatic path (rules or model)
-//     may ever rewrite it again, though subtasks may still be added.
-//   - 'auto' — the rule-based auto-link path wrote it (first line of a user
-//     message); the model may refine it.
-//   - 'ai'   — the model wrote it; the model may refine it again.
+//   - 'user'     — the user typed/edited it; no automatic path (rules or
+//     timeline) may ever rewrite it again, though subtasks may still be added.
+//   - 'auto'     — the rule-based auto-link path wrote it (first line of a user
+//     message); Timeline may refine it.
+//   - 'ai'       — an earlier model refinement wrote it; Timeline may refine it.
+//   - 'timeline' — the DSH Timeline task tree wrote it; Timeline may refine it.
 // A missing/unknown source is treated as user-owned (conservative: legacy data
-// is never silently renamed by the model).
+// is never silently renamed by an automatic path).
 // ---------------------------------------------------------------------------
-const TITLE_SOURCE_VALUES = ['user', 'auto', 'ai'];
-const AI_MAX_TITLE_CHARS = 120;
-const AI_MAX_SUBTASK_CHARS = 120;
-const AI_MAX_SUBTASKS = 8;
-const AI_TIMEOUT_MS = 20000;
-const AI_MAX_OUTPUT_TOKENS = 320;
-const TODO_AI_PURPOSE = 'dsh-todo-auto';
-const AI_ROUTE_RETRY_MS = 400;
-const AI_FAILURES_MAX = 50;
+const TITLE_SOURCE_VALUES = ['user', 'auto', 'ai', 'timeline'];
+const TIMELINE_MAX_TITLE_CHARS = 120;
+const TIMELINE_MAX_APPENDED_SUBTASKS = 100;
+const TIMELINE_MAX_DEPTH = 16;
 
-/** Bounded in-memory log of skipped AI title refinements, keyed by sessionId. */
-export const aiFailures = new Map();
-
-export const TODO_AI_SYSTEM_PROMPT = [
-  'You maintain a todo list for an AI coding-assistant session. You receive one JSON object:',
-  'currentTitle, titleLocked, existingSubtasks, newMessage and recentUserMessages.',
-  'Return ONLY one JSON object: {"title": string|null, "subtasks": string[]}. No prose, no Markdown fences.',
-  'Rules:',
-  '- If titleLocked is true you MUST NOT rename the task: title must be null.',
-  '- Otherwise you MUST ALWAYS output a concise title summarizing the task from currentTitle and newMessage.',
-  '  Aim for about 8 words or 16 CJK characters, plain text, in the language of the messages, with no quotes or punctuation decoration.',
-  '  NEVER reproduce a long currentTitle or multi-line original user text verbatim: condense it into a short phrase.',
-  '- subtasks: only concrete new actionable items explicitly requested in newMessage that are not already in existingSubtasks.',
-  '  Return 0-5 short plain-text items; if there are none, use [].',
-  '- Never change existing subtasks, completion, priority, ordering or anything else, and do not invent work.'
-].join('\n');
-
-/** True when a node's title is protected from automatic (AI / rule) rewrites. */
+/** True when a node's title is protected from automatic (Timeline / rule) rewrites. */
 export function isTitleLocked(node) {
   if (!node || typeof node !== 'object') return true;
-  return node.titleSource !== 'auto' && node.titleSource !== 'ai';
+  return node.titleSource !== 'auto' && node.titleSource !== 'ai' && node.titleSource !== 'timeline';
 }
 
 /** All subtask titles in a root's subtree, in reading order (direct children first). */
@@ -286,7 +269,7 @@ function findSessionRoot(state, sessionId, rootId) {
   return null;
 }
 
-function cleanAiText(raw, max) {
+function cleanTimelineTitle(raw, max) {
   return String(raw == null ? '' : raw)
     .replace(/[\r\n]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -296,92 +279,122 @@ function cleanAiText(raw, max) {
     .slice(0, max);
 }
 
-function cleanAiSubtask(raw) {
-  return cleanAiText(
-    String(raw == null ? '' : raw).trim().replace(/^[-*•·]\s*/, '').replace(/^\d+[.)、]\s*/, ''),
-    AI_MAX_SUBTASK_CHARS
+/**
+ * Pick the active Timeline tree from a `timeline` session projection view.
+ * Falls back to the newest tree when `activeTreeId` is missing or stale.
+ */
+export function selectTimelineTree(view) {
+  if (!view || typeof view !== 'object' || !Array.isArray(view.trees)) return null;
+  const trees = view.trees.filter((t) =>
+    t && typeof t === 'object' && typeof t.title === 'string' && cleanTimelineTitle(t.title, TIMELINE_MAX_TITLE_CHARS)
   );
+  if (!trees.length) return null;
+  return trees.find((t) => t.id === view.activeTreeId) || trees[trees.length - 1];
 }
 
 /**
- * Parse the model's single-JSON-object answer. Tolerates a Markdown fence or
- * extra prose around the object; rejects anything that is not a valid JSON
- * object. Returns null when unusable.
+ * Convert flat DSH Timeline tasks (`{ id, parent, title, status }`) into a
+ * nested `{ title, subs }` forest, preserving parent/child order and skipping
+ * retired tasks. Cycles and excessive depth are ignored defensively.
  */
-export function parseTodoAiOutput(text) {
-  let body = String(text == null ? '' : text).trim();
-  if (!body) return null;
-  const fence = body.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) body = fence[1].trim();
-  const start = body.indexOf('{');
-  const end = body.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let raw;
-  try { raw = JSON.parse(body.slice(start, end + 1)); } catch { return null; }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const title = typeof raw.title === 'string' ? cleanAiText(raw.title, AI_MAX_TITLE_CHARS) : null;
-  const subtasks = [];
-  if (Array.isArray(raw.subtasks)) {
-    for (const item of raw.subtasks) {
-      if (typeof item !== 'string') continue;
-      const t = cleanAiSubtask(item);
-      if (t) subtasks.push(t);
-      if (subtasks.length >= AI_MAX_SUBTASKS) break;
-    }
+export function timelineTaskForest(tasks) {
+  if (!Array.isArray(tasks)) return [];
+  const byId = new Map();
+  const children = new Map();
+  for (const task of tasks) {
+    if (!task || typeof task !== 'object') continue;
+    if (task.status === 'retired') continue;
+    const title = cleanTimelineTitle(task.title, TIMELINE_MAX_TITLE_CHARS);
+    if (!title) continue;
+    const id = task.id == null ? '' : String(task.id);
+    if (!id || byId.has(id)) continue;
+    const item = { id, parent: task.parent == null ? null : String(task.parent), title, subs: [] };
+    byId.set(id, item);
+    const key = item.parent;
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(item);
   }
-  return { title: title || null, subtasks };
-}
-
-/** The bounded JSON input handed to the model for one session task. */
-export function buildTodoAiInput(root, message) {
-  const conv = root && Array.isArray(root.conv) ? root.conv : [];
-  const recent = conv
-    .filter((m) => m && m.role === 'user' && typeof m.text === 'string')
-    .slice(-6)
-    .map((m) => asString(m.text, 600));
-  return JSON.stringify({
-    currentTitle: asString(root && root.title, 500),
-    titleLocked: isTitleLocked(root),
-    existingSubtasks: collectSubtaskTitles(root).slice(0, 60).map((t) => asString(t, AI_MAX_SUBTASK_CHARS)),
-    newMessage: asString(message, 4000),
-    recentUserMessages: recent
-  });
+  const build = (parent, depth, seen) => {
+    if (depth > TIMELINE_MAX_DEPTH) return [];
+    const list = children.get(parent) || [];
+    const out = [];
+    for (const item of list) {
+      if (seen.has(item.id)) continue;
+      const nextSeen = new Set(seen);
+      nextSeen.add(item.id);
+      out.push({ title: item.title, subs: build(item.id, depth + 1, nextSeen) });
+    }
+    return out;
+  };
+  return build(null, 0, new Set());
 }
 
 /**
- * Apply one model answer to the latest todo state. The title is written only
- * when its source is auto/ai (never when the user owns it); subtasks are only
- * appended — never removed, renamed or re-flagged. Returns whether state changed.
+ * Apply one DSH Timeline tree to the linked todo root. The tree title replaces
+ * any non-user-locked root title; task titles are appended as (nested)
+ * subtasks, deduplicated by title across the whole subtree. Existing subtasks
+ * are never deleted, renamed, reordered or re-flagged. Returns whether changed.
  */
-export function applyTodoAiResult(state, result) {
-  const r = result && typeof result === 'object' ? result : {};
+export function applyTimelineTree(state, input) {
+  const r = input && typeof input === 'object' ? input : {};
   const found = findSessionRoot(state, asString(r.sessionId, 120), asString(r.rootId, 80));
   if (!found) return false;
+  const tree = r.tree && typeof r.tree === 'object' ? r.tree : null;
+  if (!tree) return false;
   const root = found.root;
   let changed = false;
-  const title = cleanAiText(r.title, AI_MAX_TITLE_CHARS);
+  const title = cleanTimelineTitle(tree.title, TIMELINE_MAX_TITLE_CHARS);
   if (title && !isTitleLocked(root) && title !== root.title) {
     root.title = title;
-    root.titleSource = 'ai';
+    root.titleSource = 'timeline';
     changed = true;
   }
-  if (Array.isArray(r.subtasks)) {
-    if (!Array.isArray(root.subs)) root.subs = [];
-    const seen = new Set(collectSubtaskTitles(root).map((t) => t.trim().toLowerCase()));
-    let added = 0;
-    for (const raw of r.subtasks) {
-      if (added >= AI_MAX_SUBTASKS) break;
-      if (typeof raw !== 'string') continue;
-      const t = cleanAiSubtask(raw);
-      if (!t) continue;
-      const key = t.toLowerCase();
-      if (seen.has(key)) continue;
+  if (!Array.isArray(root.subs)) root.subs = [];
+  const seen = new Set(collectSubtaskTitles(root).map((t) => t.trim().toLowerCase()));
+  const byTitle = new Map();
+  const indexExisting = (node) => {
+    if (!node || !Array.isArray(node.subs)) return;
+    for (const sub of node.subs) {
+      if (!sub || typeof sub !== 'object' || typeof sub.title !== 'string') continue;
+      const key = sub.title.trim().toLowerCase();
+      if (key && !byTitle.has(key)) byTitle.set(key, sub);
+      indexExisting(sub);
+    }
+  };
+  indexExisting(root);
+  let added = 0;
+  const appendForest = (parent, nodes, depth) => {
+    if (depth > TIMELINE_MAX_DEPTH) return;
+    for (const node of nodes) {
+      if (added >= TIMELINE_MAX_APPENDED_SUBTASKS) return;
+      const key = node.title.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
       seen.add(key);
-      root.subs.push({ id: newId(), title: t, done: false, open: true, prio: 0, subs: [], titleSource: 'ai' });
+      const created = { id: newId(), title: node.title, done: false, open: true, prio: 0, subs: [], titleSource: 'timeline' };
+      if (!Array.isArray(parent.subs)) parent.subs = [];
+      parent.subs.push(created);
+      byTitle.set(key, created);
       added += 1;
       changed = true;
+      appendForest(created, node.subs, depth + 1);
     }
-  }
+  };
+  // Reuse an already existing node with the same title as the parent for its
+  // timeline children, so repeated syncs never duplicate or orphan branches.
+  const mergeForest = (parent, nodes, depth) => {
+    if (depth > TIMELINE_MAX_DEPTH) return;
+    if (!Array.isArray(parent.subs)) parent.subs = [];
+    const pending = [];
+    for (const node of nodes) {
+      const key = node.title.trim().toLowerCase();
+      if (!key) continue;
+      const existing = byTitle.get(key);
+      if (existing) mergeForest(existing, node.subs, depth + 1);
+      else pending.push(node);
+    }
+    appendForest(parent, pending, depth);
+  };
+  mergeForest(root, timelineTaskForest(tree.tasks), 0);
   if (changed) state.updatedAt = Date.now();
   return changed;
 }
@@ -1802,163 +1815,53 @@ export function apply(ctx, config = {}) {
     return store.get().autoLink !== false;
   };
 
-  // One in-flight AI refinement per session. A newer message aborts the older
-  // request and its late result is discarded (token check + AbortSignal).
-  const aiJobs = new Map();
-  const aiRouteTimers = new Map();
-  let aiSeq = 0;
-  let disposed = false;
-
-  const recordAiFailure = (sessionId, reason) => {
-    if (aiFailures.size >= AI_FAILURES_MAX && !aiFailures.has(sessionId)) {
-      aiFailures.delete(aiFailures.keys().next().value);
-    }
-    const prev = aiFailures.get(sessionId);
-    aiFailures.set(sessionId, { reason, at: Date.now(), attempts: (prev ? prev.attempts : 0) + 1 });
-    console.warn('[dsh-todo] ai-title skipped: ' + reason + ' session=' + sessionId);
-  };
-
-  const clearRouteRetry = (sessionId) => {
-    const timer = aiRouteTimers.get(sessionId);
-    if (timer) {
-      clearTimeout(timer);
-      aiRouteTimers.delete(sessionId);
-    }
-  };
-
-  const resolveAiRoute = (sessionId) => {
-    let route = null;
+  // Read the DSH Timeline projection view for one session (best effort).
+  // `sessionProjections.getProjections(sess, ['timeline']).values.timeline`
+  // is the Host face; `sess.projections.faceOf('timeline')` is the client face.
+  const readTimelineView = (sessionId) => {
     try {
       const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined;
       const sess = sessions && typeof sessions.get === 'function' ? sessions.get(sessionId) : null;
-      const header = sess && typeof sess.requestHeader === 'function' ? sess.requestHeader() : null;
-      const cfg = header && header.config;
-      if (cfg && cfg.provider && cfg.model) route = { provider: String(cfg.provider), model: String(cfg.model) };
-      if (!route) {
-        const fallback = typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : undefined;
-        const selection = fallback && typeof fallback.currentSelection === 'function' ? fallback.currentSelection() : null;
-        if (selection && selection.provider && selection.model) {
-          route = { provider: String(selection.provider), model: String(selection.model) };
-        }
+      if (!sess) return null;
+      const face = sess.projections && typeof sess.projections.faceOf === 'function'
+        ? sess.projections.faceOf('timeline') : null;
+      if (face && typeof face.getSnapshot === 'function') {
+        const snap = face.getSnapshot();
+        if (snap && typeof snap === 'object') return snap;
       }
-    } catch { route = null; }
-    return route;
+      const projections = typeof ctx.get === 'function' ? ctx.get('sessionProjections') : undefined;
+      if (projections && typeof projections.getProjections === 'function') {
+        const snap = projections.getProjections(sess, ['timeline']);
+        const view = snap && snap.values && snap.values.timeline;
+        if (view && typeof view === 'object') return view;
+      }
+    } catch { /* Timeline projection is optional; never break auto-link */ }
+    return null;
   };
 
-  const runTodoAiWithRoute = async (sessionId, rootId, message, route) => {
-    const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined;
-    if (!llm || typeof llm.prepareCall !== 'function') {
-      recordAiFailure(sessionId, 'no-llm');
-      return;
-    }
-    const found = findSessionRoot(store.get(), sessionId, rootId);
-    if (!found) return;
-    const userInput = buildTodoAiInput(found.root, message);
-
-    const previous = aiJobs.get(sessionId);
-    if (previous && previous.controller) previous.controller.abort();
-    const controller = new AbortController();
-    const token = ++aiSeq;
-    aiJobs.set(sessionId, { token, controller });
-    let timedOut = false;
-    let failure = null;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, AI_TIMEOUT_MS);
+  // Sync the active DSH Timeline tree into the session's linked todo root.
+  // Used both when a user message arrives (the tree may already exist) and
+  // whenever the `timeline` projection changes (the tree appears or grows).
+  const syncTimeline = (sessionId, view) => {
+    if (!autoEnabled() || !sessionId) return false;
+    const tree = selectTimelineTree(view || readTimelineView(sessionId));
+    if (!tree) return false;
     try {
-      const prepared = await llm.prepareCall(
-        { provider: route.provider, model: route.model, maxTokens: AI_MAX_OUTPUT_TOKENS },
-        controller.signal,
-        (controls, model) => {
-          const effort = model && model.reasoning && Array.isArray(model.reasoning.efforts) && model.reasoning.efforts[0]
-            ? model.reasoning.efforts[0].id : undefined;
-          return effort === undefined ? controls : { ...controls, reasoningEffort: effort };
-        }
-      );
-      if (controller.signal.aborted) {
-        failure = timedOut ? 'timeout' : 'aborted';
-        return;
-      }
-      let out = '';
-      let blockOut = '';
-      let finish = '';
-      for await (const chunk of prepared.stream({
-        ...prepared.config,
-        messages: [{ role: 'user', content: [{ type: 'text', text: userInput }] }],
-        system: TODO_AI_SYSTEM_PROMPT,
-        sessionId,
-        purpose: TODO_AI_PURPOSE,
-        signal: controller.signal
-      })) {
-        if (!chunk || typeof chunk !== 'object') continue;
-        if (chunk.type === 'text-delta' && typeof chunk.text === 'string') out += chunk.text;
-        else if (chunk.type === 'block-end' && chunk.block && chunk.block.type === 'text' && typeof chunk.block.text === 'string') {
-          blockOut += chunk.block.text;
-        } else if (chunk.type === 'finish') {
-          finish = chunk.reason && chunk.reason.kind ? String(chunk.reason.kind) : '';
-        }
-      }
-      if (controller.signal.aborted) {
-        failure = timedOut ? 'timeout' : 'aborted';
-        return;
-      }
-      const current = aiJobs.get(sessionId);
-      if (!current || current.token !== token) { failure = 'aborted'; return; }
-      if (finish && finish !== 'stop') { failure = 'finish-not-stop'; return; }
-      const parsed = parseTodoAiOutput(out.trim() ? out : blockOut);
-      if (!parsed) { failure = 'invalid-json'; return; }
-      if (!parsed.title && !parsed.subtasks.length) { failure = 'empty-result'; return; }
-      const changedAi = applyTodoAiResult(store.get(), {
-        sessionId, rootId, title: parsed.title, subtasks: parsed.subtasks
-      });
-      if (changedAi) store.save(store.get());
-      aiFailures.delete(sessionId);
-    } catch {
-      failure = timedOut ? 'timeout' : (controller.signal.aborted ? 'aborted' : 'request-error');
-    } finally {
-      clearTimeout(timer);
-      const current = aiJobs.get(sessionId);
-      if (current && current.token === token) aiJobs.delete(sessionId);
-      if (failure) recordAiFailure(sessionId, failure);
-    }
+      const changed = applyTimelineTree(store.get(), { sessionId, tree });
+      if (changed) store.save(store.get());
+      return changed;
+    } catch { /* observation only: never break the agent loop */ }
+    return false;
   };
 
-  const runTodoAiUpdate = async (sessionId, rootId, message) => {
-    const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined;
-    if (!llm || typeof llm.prepareCall !== 'function') {
-      recordAiFailure(sessionId, 'no-llm');
-      return;
-    }
-    clearRouteRetry(sessionId);
-    const route = resolveAiRoute(sessionId);
-    if (route) {
-      await runTodoAiWithRoute(sessionId, rootId, message, route);
-      return;
-    }
-    // `agent/inbox/inserted` can fire before `request/header` is written;
-    // retry once shortly, then give up (the next real message retries again).
-    const timer = setTimeout(() => {
-      aiRouteTimers.delete(sessionId);
-      if (disposed) return;
-      const retryRoute = resolveAiRoute(sessionId);
-      if (!retryRoute) {
-        recordAiFailure(sessionId, 'no-route');
-        return;
-      }
-      const job = runTodoAiWithRoute(sessionId, rootId, message, retryRoute);
-      if (job && typeof job.catch === 'function') job.catch(() => {});
-    }, AI_ROUTE_RETRY_MS);
-    aiRouteTimers.set(sessionId, timer);
-  };
-
-  if (typeof ctx.effect === 'function') {
-    ctx.effect(() => () => {
-      disposed = true;
-      for (const timer of aiRouteTimers.values()) clearTimeout(timer);
-      aiRouteTimers.clear();
-      for (const job of aiJobs.values()) {
-        if (job && job.controller) job.controller.abort();
-      }
-      aiJobs.clear();
-    }, 'dsh-todo: pending AI work');
+  const projections = typeof ctx.get === 'function' ? ctx.get('sessionProjections') : undefined;
+  if (projections && typeof projections.onChanged === 'function') {
+    ctx.effect(() => projections.onChanged((session, key, value) => {
+      if (key !== 'timeline') return;
+      try {
+        syncTimeline(String(session && session.id || ''), value);
+      } catch { /* observation only */ }
+    }), 'dsh-todo: timeline title sync');
   }
 
   ctx.on('agent/inbox/inserted', (payload) => {
@@ -1985,13 +1888,7 @@ export function apply(ctx, config = {}) {
       });
       if (changed) {
         store.save(store.get());
-        try {
-          const found = findSessionRoot(store.get(), sessionId);
-          if (found) {
-            const job = runTodoAiUpdate(sessionId, found.root.id, text);
-            if (job && typeof job.catch === 'function') job.catch(() => {});
-          }
-        } catch { /* AI refinement is optional; never break auto-link */ }
+        syncTimeline(sessionId);
       }
     } catch { /* observation only: never break the agent loop */ }
   });

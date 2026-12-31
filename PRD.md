@@ -52,7 +52,7 @@
 | R-19 | 任务对话弹窗 | 标题 + 消息 + 输入框（保存草稿/发送）+ 子任务区；打开原会话按钮 |
 | R-20 | 拖拽（任意 ↔ 任意） | 拖柄 hover 才显示且在行外左侧；落点分 before/inside/after；跨层级换形状；防环、自动展开、自动滚动、drag-hint、占位框 |
 | R-21 | DSH 原生状态图标 | StateDot：running 转圈（8px 深灰、1.5s）/ done 绿点 / attention 橙点 / failed 红点 |
-| R-22 | 侧边栏内操作 | 侧边栏打开后所有操作留在侧边栏内（对话框、菜单、设备菜单…） |
+| R-22 | 侧边栏内操作 | 从侧边栏发起的操作留在侧边栏内（对话框、菜单、设备菜单…）；侧边栏与浮窗互不控制、可同时显示 |
 | R-23 | 嵌套子任务 | 子任务可以有子任务；全递归渲染，统计递归 |
 | R-24 | 左侧菜单「待办」主页面 | 点左侧菜单「待办」→ 父级任务单独一个列表；点父级 → 右侧单独增加子任务列表；勾选同步、筛选（含回收站 tab）、增删还原、工作区 tabs、DSH 电脑切换、键盘操作，见 §19 |
 | R-25 | 皮肤切换 | 待办自有界面头部提供「跟随 DSH / 浅色 / 深色」三档；默认跟随 DSH，本地持久化；**点击皮肤图标直接循环切换，不弹菜单/选择框**，支持键盘，见 §21 |
@@ -174,7 +174,7 @@ type Todo = {
 - 徽标数字 = `running.filter(hasUnread).length`；0 时加 `.hidden` 隐藏。点开任务后减少。
 - 点击行为：**只开关浮窗**（窄屏时开关 overlay），不打开右面板。
 - 「待办」按钮 hover `--bg-hover`；`.active` 时 `--accent-soft` 底 + accent 字。
-- 侧边栏（完整右侧栏）已开时，点「待办」**无动作**（不弹浮窗；`stopPropagation`）。
+- 侧边栏（完整右侧栏）已开时，点「待办」**照常开关浮窗**（`stopPropagation`），右侧栏保持不变；两者同时显示。
 
 ### 4.2 浮窗停靠态（docked）
 
@@ -202,19 +202,20 @@ type Todo = {
 
 - 宽度 372px（`flex:none`，`border-left:1px solid var(--border)`，`background:var(--bg)`，`display:flex; flex-direction:column`）；`.right-panel.hidden` → width 0 + opacity 0 + overflow hidden。
 - 由顶栏原生「分栏」图标（`#sidebarToggle`）开关；浮窗 `#ftExpandAll`（DSH 侧边栏图标）也可展开。`sidebarToggle.active` 高亮。
-- 面板头 = 浮窗头部同款（`.fc-head` 一套）：设备切换器（`#deviceSwitchRp` + `#deviceMenuRp`，菜单在头部内展开）→ 右侧 `fc-head-actions`：同步（远程才显示，`#syncBtnRp`）、新建工作区（`#addProjectBtnRp`）、收起侧边栏（`#rpCollapseBtn` → 回到浮窗）、× `#panelClose`。**不要**再画「插件图标 + 待办清单 标题 + 待办插件 徽标」。
+- 面板头 = 浮窗头部同款（`.fc-head` 一套）：设备切换器（`#deviceSwitchRp` + `#deviceMenuRp`，菜单在头部内展开）→ 右侧 `fc-head-actions`：同步（远程才显示，`#syncBtnRp`）、新建工作区（`#addProjectBtnRp`）、收起侧边栏（`#rpCollapseBtn` → 只收起右侧栏）、× `#panelClose`。**不要**再画「插件图标 + 待办清单 标题 + 待办插件 徽标」。
 - 面板正文与浮窗完全同款（同一套渲染 `treeHTML` / `bindTree`）：工作区 tabs→汇总→任务树→…（DOM 逐字节一致，除两处输入框 id `addTaskInput`/`addTaskInputRp`）。
 - 面板底部保留 `重新解析` / `演示进度`——**属于演示元素，实现时不要**（§13）。真实实现里用不到。
+- 右侧栏只显示这份完整待办页面，不接管、不隐藏浮窗；浮窗按自己的开关状态独立显示。
 
 ### 4.5 侧边栏内操作（用户明确要求）
 
-- 右侧栏打开时，**所有操作都留在侧边栏里**：
-  - 顶栏「待办」无动作。
+- 右侧栏打开时，**从侧边栏发起的操作留在侧边栏里**；浮窗与右侧栏完全独立：
+  - 顶栏「待办」只开关浮窗，不影响右侧栏；浮窗的显隐也不随右侧栏展开/收起变化（窄屏已打开的浮窗不会因打开右侧栏自动收起）。
   - 设备下拉菜单 `#deviceMenuRp` 在侧边栏头部内展开（不关闭侧边栏，不用浮窗的 `#deviceMenu`）。
   - 点标题 → 任务对话弹窗 `#detailModal` **移进 `#rightPanel`**（`.right-panel .modal-mask{position:absolute;inset:0}`），铺满 372×764；关侧边栏同时关闭它。
   - 提醒设置/提醒到点/清空确认三个弹窗同样 `mountDialog()` 到 panel；关侧边栏一并关闭。
   - 浮窗模式：弹窗仍是居中 640 宽。
-- 关闭侧边栏（`setPanel(false)`）→ 清掉 `deviceMenuRp`、panel 内的 detail/提醒/清空 confirm、以及 alert。
+- 关闭侧边栏（`right.toggleExpanded()`）→ 清掉 `deviceMenuRp`、panel 内的 detail/提醒/清空 confirm、以及 alert；浮窗状态保持原样。
 
 ### 4.6 窗口宽度与容器查询（来自官方标准）
 
@@ -247,9 +248,9 @@ type Todo = {
 - `#syncBtn` / `#syncBtnRp`：仅 `dev.kind==='remote'` 显示（本机隐藏）；点击：本机 toast「本机无需同步」；远程：写 `lastSync` = 当前 HH:MM → toast「已从远程 DSH「<名>」同步 N 个子任务 · M 个会话」→ `renderDeviceChrome()`。
 - `#addProjectBtn` / `#addProjectBtnRp`（DSH 官方 `project-add-outline` 图标，16 viewBox、stroke-width 1 的路径；float 在放大图标前面（头部间距见 §35.1））：`addProject()` → 新项目「新项目 N」+ 初始任务 → 自动切过去 → toast「已新增项目「…」」/ 远程「已在远程 DSH「…」创建工作区「…」」。
 - 浮窗 `#ftMaximize`（放大/还原待办浮窗，DSH 右侧栏 PanelChrome 的 fullscreen / exit-fullscreen 图标；§35）：切换浮窗自身放大（盖住会话页面），**不打开右侧栏**。
-- 浮窗 `#ftExpandAll`（DSH 侧边栏图标 `panel-left-outline` 镜像；§35）：`setPanel(true)`。
-- 侧边栏 `#rpCollapseBtn`（DSH 侧边栏图标 `panel-left-outline` 镜像、title「收起侧边栏」；§35）：`setPanel(false)` 回到浮窗。
-- `#panelClose` × 关闭：`setPanel(false)`。
+- 浮窗 `#ftExpandAll`（DSH 侧边栏图标 `panel-left-outline` 镜像；§35）：`right.openTab(TAB_KIND)` 展开右侧栏「待办」标签页，不关闭浮窗。
+- 侧边栏 `#rpCollapseBtn`（DSH 侧边栏图标 `panel-left-outline` 镜像、title「收起侧边栏」；§35）：`right.toggleExpanded()` 只收起右侧栏，不改变浮窗。
+- `#panelClose` × 关闭：`right.toggleExpanded()`，同样只控制右侧栏。
 
 ### 5.3 工作区 tabs 行 `.ws-tabs-row`
 
@@ -760,7 +761,7 @@ type Todo = {
 | A1 ★ | 打开默认（宽 ≥1108） | 右上角有**待办卡**（仅此一张），宽 300、上 12 右 8、高不超过输入框；对话列右缩 348；右侧栏隐藏；顶栏「待办」高亮 |
 | A2 | 点顶栏「待办」 | 浮窗显示/隐藏切换；**不**开右侧栏；徽标仍显示未读数 |
 | A3 | 打开右侧栏（原生分栏图标） | 面板 372 宽；头部是设备切换器 + 同步/新建工作区/收起/×，**没有**「待办清单/待办插件」标题；正文和浮窗一致（除输入框 id） |
-| A4 | 右侧栏打开时点顶栏「待办」 | 什么都不发生（不弹浮窗） |
+| A4 | 右侧栏打开时点顶栏「待办」 | 浮窗照常显示/隐藏切换；右侧栏保持打开，两者同时显示 |
 | A5 ★ | 窗口 1097（main <1108） | 浮窗隐藏、对话列占满；点「待办」→ overlay 280 宽、上 12 右 8、整块一张 12px 圆角面板（内层卡片无边框/圆角）；再点/点外/Esc 关闭；无任何「待办」小胶囊 FAB |
 | A6 | 拖回 1360 | 自动回停靠（overlay 关闭） |
 | A7 | 浮窗里卡片 | 只有 1 张待办卡；**没有**「环境」「代码统计」 |
@@ -882,7 +883,7 @@ type Todo = {
 2. 去掉窄屏浮动「待办」小胶囊 → §4.3
 3. 浮动组件 docking 规则（真实 Harness）→ §4.2/4.3
 4. 浮窗只保留待办卡（删环境/代码统计）→ §4.2
-5. 侧边栏打开时操作留在侧栏内 → §4.5
+5. 浮窗与右侧栏独立共存、侧栏内操作留在侧栏内 → §4.5
 6. 提醒铃铛：点击设置提醒 + 到点 DSH 弹窗 → §10.2
 7. 铃铛要在数量前、数量最右 → §8.2
 8. 输入文字日期智能识别 + 重复提醒 + 周几多选 → §10.2
@@ -1422,7 +1423,7 @@ DSH 顶栏最左的「待办」开关属于 DSH 的原生顶栏 chrome，**不**
 - **主题**：只读 DSH 官方 token（`--dsw-alias-bg-base`、`--dsw-alias-label-primary/tertiary`、`--dsw-alias-border-l3`、`--dsw-alias-brand-primary`、`--dsw-alias-state-*`、`--dsw-specific-bubble`、`--dsw-elevation-panel` 等），并在未定义时给 fallback；不切变量、不写 DSH 全局样式。**无外描边**：`--dsw-elevation-stroke-color: transparent` 后 `box-shadow: var(--dsw-elevation-panel)`，只保留极淡投影。
 - **进度背景**：已完成段 = DSH 用户消息气泡底色 `var(--dsw-specific-bubble, #eef2ff)`；未完成段 = 卡片底（浅色为白）透明露出。背景横向渐变从圆角卡片的一边铺到另一边：卡片 padding 0 + `overflow:hidden` 裁圆角；头行自身 `padding:11px 14px 11px 6px`（42px 行高），上下不留白。已完成段用 `background-image` 纯色层 + `background-size: var(--p,0%) 100%`，`transition:background-size` 同 DSH 动效令牌（0.3s / `--ds-ease-in-out`），避免 Chromium 渐变色标不插值导致的瞬间跳变。
 - **行布局（左→右）**：有子任务才显示的展开/收起箭头（真 button；19px 命中区用 -4px margin 回收成 11px 占位，左内边距 6px，和浮窗 `.ft-ghead` 的 6px / 8px 间距一致）→ 16px 勾选框 → 13px/20px/500 标题（单行省略）→ 右侧任务数量（默认）或操作图标组（hover / focus-within）。**不显示勾选前的状态图标**（无 spinner / 圆点 / st-icon）。
-- **数量与图标组**：右侧 `done/total`（`subStatsOf(root)`）；hover / focus-within 时数量让位给原有操作图标组：＋ 添加子任务、优先级（0→3→2→1→0）、提醒铃铛、删除。优先级颜色 3 红 / 2 橙 / 1 蓝与树一致，完成态勾选框同树样式。默认只看得到数量；图标是 opacity 0 + pointer-events:none 且仍可 Tab 聚焦，focus-within 时显示。
+- **数量与图标组**：右侧 `done/total`（`subStatsOf(root)`）；hover / focus-within 时数量让位给原有操作图标组：＋ 添加子任务、优先级（0→3→2→1→0）、提醒铃铛、删除。优先级颜色 3 红 / 2 橙 / 1 蓝与树一致，完成态勾选框同树样式。默认只看得到数量；图标仅 opacity 0、仍可命中点击且可 Tab 聚焦，focus-within 时显示；计数层 `pointer-events:none`，不得遮挡右侧图标。优先级多个竖条用横向 `inline-flex` 排列，不换行、不堆叠。
 - **子任务列表**（仅展开时）：卡片内、头行下方，`border-top` 分隔，左缩进 39px，**子任务勾选框 x = 父级标题左缘 = 父级勾选框后 22px**（与浮窗同构），最大 200px 高可滚动。每行是勾选按钮（真 button，`aria-pressed`，读屏「标记完成/取消完成：标题」）+ 普通标题文本；已完成的划线置灰。列表 = `dockSubsOf(root)`，与 `subStatsOf(root)` 的统计对象完全一致（含嵌套；shared 根按 tree 同样规则跳过不计的直接子级）。
 
 ### 23.2 交互
@@ -1434,7 +1435,7 @@ DSH 顶栏最左的「待办」开关属于 DSH 的原生顶栏 chrome，**不**
   - **子任务标题编辑时按 Enter**（非 pending）：保存当前标题后，在当前子任务之后插入 **1 条**空子任务（`__pendingAdd`，占位「新任务」）并聚焦它的输入框；Esc 会移除此未保存的 pending。
   - **父级（根任务）标题编辑时按 Enter**：保存根标题后展开列表、在根 `subs` 末尾追加 1 条空子任务并聚焦编辑；Esc 不新增；失焦只保存不新增。
 - **点击「＋」**：给根 `subs` 追加 1 条空子任务，自动展开并聚焦编辑；失焦时空标题则移除，有文字则提交；Enter 提交（不再追加空节点）。
-- **优先级 / 提醒 / 删除**：优先级循环写 `prio`；铃铛打开共用的提醒弹窗（浮窗未挂载时先打开浮窗，TodoPanel 消费 pending 请求后调用 `openRemind`）；删除把节点移入该 workspace 的 `trash`（可在待办页回收站还原），根被删后待办条自然消失。
+- **优先级 / 提醒 / 删除**：优先级循环写 `prio`；铃铛打开共用的提醒弹窗（浮窗未挂载时先打开浮窗，TodoPanel 消费 pending 请求后调用 `openRemind`）；删除把节点移入该 workspace 的 `trash`，根被删后待办条消失，并在会话底部显示 5 秒撤销提示（「任务已被删除：<label>」+ 倒计时 + 「撤销」按钮，portal 到 body，不随待办条卸载）。点撤销按原 index 还原并提示「已恢复」；5 秒后提示消失，任务仍留在回收站。
 - **新消息规则（Host，§20 的 `applyChatMessage` 更新）**：
   - 已有该 `sessionId` 的根：追加 `conv`；`root.done = false`；`root.subs.push({ title: parsed.title, done:false, open:true, prio:0, subs:[], titleSource:'auto' })`，其中 `parsed.title` 是 `splitUserMessage` 的首个非空行（去 # / 序号 / 列表符号，≤500 字）。**每次后续用户消息都只加 1 条这样的子任务**，不再按消息里的列表行拆多条；已有子任务全部保留。
   - 全新会话的第一条消息：仍按原规则建根 `root.title=parsed.title` 并把 `parsed.subs` 拆成子任务。
@@ -1448,7 +1449,7 @@ DSH 顶栏最左的「待办」开关属于 DSH 的原生顶栏 chrome，**不**
 | D-2 | 功能 | 点根/子任务勾选按钮；点根作废前后 | `done` 翻转；计数和进度背景立即同步、待办树/汇总同步；根完成后待办条仍显示且划线，可再点取消。子任务标题没有 onClick，点标题不改变 done；只有勾选按钮切换。 |
 | D-3 | 功能 | 有子任务与无子任务的根分别看箭头 | 有子任务：箭头显示（aria-expanded=false），点击展开 `dockSubsOf(root)` 的列表（数量=count 分母）、再点收起；无子任务：不渲染箭头和列表。 |
 | D-4 | 功能 | 双击根标题改名→Enter；Esc；再改名→失焦 | 根标题保存并同步待办树；changed 时 `titleSource='user'`。Enter 会新增 1 条空子任务、展开并聚焦其输入框；Esc 取消不新增；失焦只保存。子任务标题双击→Enter 保存后在其后新增 1 条同级空子任务；Esc 取消 / 移除 pending；失焦保存。 |
-| D-5 | 功能 | hover/聚焦待办条，看数量与图标组；点＋；点优先级；点删除 | 默认只见数量；hover/focus-within 时 icon 组出现（＋ / 优先级 / 铃铛 / 删除）且数量隐藏；＋ 追加空子任务、展开并聚焦；prio 0→3→2→1→0；删除进 workspace.trash 且待办条消失（可还原）。 |
+| D-5 | 功能 | hover/聚焦待办条，看数量与图标组；点＋；点优先级；点删除 | 默认只见数量；hover/focus-within 时 icon 组出现（＋ / 优先级 / 铃铛 / 删除）且数量隐藏，四个图标均可点击；＋ 追加空子任务、展开并聚焦；prio 0→3→2→1→0；删除进 workspace.trash、待办条消失并出现 5 秒撤销提示，点撤销按原 index 还原；5 秒后提示消失、任务仍在回收站。 |
 | D-6 | 功能 | 既有根已勾选完成 → 在同一会话再发一条用户消息 | `applyChatMessage` 后 root.done=false；只在 root.subs 末尾加 **1 条**子任务，title = 消息首个非空行（去 # / 列表符号）；已有子任务保留；不按列表行拆多条；新会话首条仍按原规则拆 `parsed.subs`。 |
 | D-7 | 审美 | 浅色下看待办条 vs 用户消息气泡、浮窗任务行；开关外描边、上下留白 | 外圈无描边（只有淡投影）；已完成进度段背景色 = 用户消息气泡 `--dsw-specific-bubble` 的实际 computed 值；未完成段 = 卡片底；渐变四边与卡片边界重合（卡片 padding 0 / 行圆角 0）；左内边距 6px、箭头到勾选框 8px（= 浮窗实测）；子任务勾选框在父级勾选框之后 22px 并与父级标题对齐；无勾选前状态图标。 |
 | D-8 | 性能 / 无障碍 | 展开/收起/勾选/保存后看 DOM；Tab 顺序；读屏名称 | 不用额外轮询/定时器；状态走既有 store；按钮都是真 `<button>` 且可 Tab；aria-label 含操作 + 标题、aria-pressed / aria-expanded 同步；编辑 input 有可读名称；焦点在 Esc/取消后不丢。 |
@@ -1992,3 +1993,93 @@ DSH 顶栏最左的「待办」开关属于 DSH 的原生顶栏 chrome，**不**
 | V-6 | 回归 | `npm test`、`check-framework.mjs .`、`node --check client.js` | 195+ 测试全过（含 `test/update.test.mjs` 8 个新用例）；框架 21 PASS / 0 FAIL；原有设置、浮窗、主页面行为不回退 |
 
 验证：`test/update.test.mjs` 覆盖检查解析、红点点亮/消除、一键更新、图标右上角几何与官方红令牌、读屏描述、slot 注册与自动检查、设置弹窗版本与按钮、locale 双字典一致性；实机在 DSH 0.3.0-rc.4 已确认设置弹窗显示「版本 0.0.0」与「本地安装，不参与 registry 更新检测」，手动「检查更新」正常。
+
+---
+
+## 41. 任务标题统一 12px（覆盖 §36 的任务标题 14px）
+
+> 用户原话：「任务标题的字比工作区的字体大了，不是一模一样的」；经确认：「任务标题调到 12px」。
+> 本节只改**待办任务标题行**的字号，覆盖 §36 中任务标题统一 14px 的规定；§36 的「其他大标题加大加粗」继续有效。
+
+### 41.1 规格
+
+- **所有待办任务标题统一 12px**，覆盖所有待办表面；只改字号，不改字重 / 配色 / 行高 / 结构 / 交互。
+  - 主页面 `.parent-title`、`.sub-title`（含 `@media (max-height:840px) and (min-width:761px)` 紧凑规则）→ **12px**。
+  - 浮窗 / 右侧栏 `.ft-ghead .gt`、`.ft-sub .st`、`.ft-bhead .bn`、`.ft-bsubs` 子任务标题、`.ft-done-item`、`.ft-trash-item` → **12px**。
+  - 输入框上方待办条 `.dsh-todo-dock-title`、`.dsh-todo-dock-subtitle` 及编辑态 `.dsh-todo-dock-edit` / `.dsh-todo-dock-sub .dsh-todo-dock-edit` → **12px**（行高保持 20px，进入编辑不回缩）。
+  - 弹窗里的任务标题：提醒弹窗 `.remind-task`、提醒通知 `.ra-task`、旧对话弹窗子任务 `.conv-sub .stxt`、旧弹窗标题 `.dsh-todo-dialog-title`、`.dsh-todo-remind-task`、`.dsh-todo-embed .dsh-todo-title`、AI 对话弹窗头部 `.dsh-todo-ai-ttl` → **12px**。
+  - 工作区悬停浮窗任务标题 `.dsh-todo-hc-title` → **12px**。
+- 工作区 tab / 工作区名 / 会话标题等非任务标题的字号不变；DSH 原生侧栏完全不动。
+- 大标题层级仍按 §36（页面 20px、面板 16px、详情 / 空态 22px、分区头 13px 等），保持大于任务标题。
+
+### 41.2 验收
+
+| # | 维度 | 操作 / 断言 | 必须得到的结果 |
+|---|---|---|---|
+| U-1 | 功能 / 审美 | 主页面父级与子任务标题、浮窗 / 右侧栏任务标题、已完成 / 回收站 / 待办条标题、弹窗任务标题、悬停浮窗任务标题的实际 `font-size` | 全部 **12px** |
+| U-2 | 审美 | 页面 / 面板 / 详情 / 分区头与任务标题对比 | 大标题仍大于任务标题（≥13px），层级与 §36 一致 |
+| U-3 | 回归 | `npm test`、`node --check client.js`、`node --check index.js` | 全量测试通过（含 `task-title typography` 更新为 12px 断言） |
+
+验证：`test/client.test.mjs` 的 `task-title typography` 用例断言所有任务标题选择器为 12px；`npm test` 全量通过。
+
+---
+
+## 42. 用 DSH 时间线标题创建任务与子任务（覆盖 §22 的 AI 归纳）
+
+> 用户原话：「待办的任务标题和子任务创建，要以dsh的时间线的标题作为任务的标题和子任务」。
+> 经确认：① 时间线**任务树标题**（`tree.title`）→ 待办父任务标题，任务树里的**任务标题**（`tasks[].title`，按 `parent` 层级）→ 待办子任务/嵌套子任务；② **替换 AI 归纳，时间线出现时同步**；③ 子任务**只追加去重，保留已有子任务**。
+> 本节覆盖 §22 的模型标题/子任务归纳链路：不再调用 LLM；§22 的 `titleSource` 用户锁、自动关联触发点（`agent/inbox/inserted`）、无意义消息过滤、规则链路（完整原文保留在 `sourceText`/`conv`）与 `autoLink` 开关继续有效。
+
+### 42.1 规格
+
+- **数据来源**：Host 注入 `sessionProjections`，读取 DSH「时间线」会话投影 `timeline` 的视图（`{ trees, activeTreeId, ... }`）；取 `activeTreeId` 对应树，缺省取最后一棵树。
+- **标题映射**：`tree.title` 清洗后写入该会话关联的待办根任务标题（`titleSource: 'timeline'`），仅当根标题未被用户锁（`titleSource` 为 `auto` / `ai` / `timeline`，旧数据缺省视为用户锁）且与当前不同才写入。
+- **子任务映射**：`tree.tasks` 按 `parent` 关系还原父子层级，跳过 `status === 'retired'` 与空标题；以 `title`（trim、忽略大小写）对整个已存在子树去重，只追加新节点 `{done:false, open:true, prio:0, subs:[], titleSource:'timeline'}`，最多追加 100 条、层级上限 16。已有节点的标题、勾选、优先级、顺序与来源一律不动；若同名节点已存在，其时间线子任务挂到该节点下。
+- **同步时机**：
+  1. `agent/inbox/inserted` 规则链路落盘后，立即读一次该会话的时间线视图并同步（覆盖已有时间线的会话）。
+  2. 订阅 `sessionProjections.onChanged` 的 `timeline` 键；时间线任务树出现或更新时同步到对应待办根任务（无关联根任务则不新建）。
+- **无模型调用**：移除 `llm` / `agentDefaultModel` 依赖、`TODO_AI_SYSTEM_PROMPT`、`aiFailures` 与路由重试定时器；不发辅助请求、无 `[dsh-todo] ai-title skipped` 日志。
+- **开关与边界**：`autoLink` 关闭时规则与时间线同步均不写入；系统注入消息与无意义消息照常静默跳过；时间线投影不可用或无任务树时保留规则结果、不报错。
+
+### 42.2 验收
+
+| # | 维度 | 操作 / 断言 | 必须得到的结果 |
+|---|---|---|---|
+| T-1 | 功能 | 自动关联开，会话发消息后时间线出现任务树 `tree.title` + 层级 `tasks` | 关联根任务标题 = `tree.title`（`titleSource:'timeline'`），子任务按 `parent` 层级追加 |
+| T-2 | 功能 | 时间线任务标题更新、新增顶层/子任务 | 根标题更新（未锁时）；新任务标题追加、已有子任务状态与顺序不变、无重复 |
+| T-3 | 功能 | 用户双击改名（`titleSource:'user'`）或旧数据缺省来源后时间线更新 | 根标题保持用户值；时间线仍可追加子任务 |
+| T-4 | 功能 | 监听时间线投影变化、无模型服务 | 辅助模型调用 0 次；`agent/inbox/inserted` 不等异步工作 |
+| T-5 | 功能 | 自动关联关闭 / 系统注入消息 / 纯应答词 | 不建任务、不追加子任务、不调用时间线同步 |
+| T-6 | 回归 | `npm test`、`node --check index.js`、`node ~/.dsh/skills/dsh-plugin-framework/check-framework.mjs .` | 全量测试通过（含 `test/timeline.test.mjs`）；框架 21 PASS / 0 FAIL |
+
+验证：`test/timeline.test.mjs` 覆盖 `selectTimelineTree`、`timelineTaskForest`、`applyTimelineTree` 的标题映射/层级/去重/用户锁/上限，以及带假 `sessionProjections` 的 Host 集成用例；`npm test` 全量通过。
+
+---
+
+## 43. 子任务打开父级已关联对话并预填子任务标题
+
+> 用户原话：「如果已经在父级创建了待办任务，那子任务也是打开关联父级任务的对话页面，并填写子任务标题到对话框上面」。
+> 本节覆盖 §24/§26 中「任务没有自己的会话就在工作区新建空白会话」与「已发送过消息的会话不再预填标题」在**子任务**上的行为：子任务复用父级任务已关联的对话，并把自己的标题填入弹窗原生输入框。
+
+### 43.1 根因与规格
+
+- **根因**：`openAiConv(node)` 只读取任务自身的 `sessionId`；子任务节点没有该字段，于是每次都新建空白会话，无法看到父级任务已经建立的对话。原预填规则（`aiConvSessionHasSent`）也把已有历史的会话整体排除在外。
+- **会话解析**：`openAiConv` 先看任务自身是否有 `sessionId`；没有则沿父级链向上找**最近一个**已关联会话的祖先（支持无限嵌套），用它的 `sessionId` 打开弹窗，并在请求上标记 `inheritedSession: true`。自身有 `sessionId` 的子任务仍优先打开自己的会话；没有任何祖先关联时维持原行为（新建弹窗专属空白会话 + `pendingDialogSession` 握手）。
+- **预填输入框**：继承父级会话时，只要弹窗原生输入框当前为空，就把**子任务标题**写入并聚焦，即使该父级会话已经发送过消息（因为子任务操作本来就发生在已有对话里）；输入框已有草稿时不覆盖。任务自身会话仍按 §24/§26 只在空白会话预填，已发送的父级/根任务标题不再写入。
+- **关闭清理**：继承父级会话且被预填过时，未发送即关闭（×、遮罩、Esc、切到另一任务）要清除该预填草稿（内存草稿 + `localStorage['dsh.conversation.<sid>'].draft`），避免子任务标题残留在父级对话输入框；**不归档**父级会话、不改父级任务的 `sessionId`。点「在主对话打开」保留草稿；已实际发送后关闭不再清空。
+- **入口不变**：浮窗 / 右侧栏标题单击、左侧「待办」主页面任务行的对话气泡仍统一走 `openAiConv(node)`；弹窗头部显示所点任务的标题（子任务标题）。
+
+### 43.2 验收
+
+| # | 维度 | 操作 / 断言 | 必须得到的结果 |
+|---|---|---|---|
+| Q-1 | 功能 | 单击父级任务已关联会话（`sessionId`）的子任务 | 弹窗打开父级那个 DSH 会话的完整历史；头部是子任务标题；原生输入框为空时预填**子任务标题**并聚焦，即使父会话已有发送记录 |
+| Q-2 | 功能 | 嵌套子任务（自己与直接父级都无 `sessionId`，根任务有） | 打开最近一个有 `sessionId` 的祖先会话；中间祖先有 `sessionId` 时取中间那个 |
+| Q-3 | 功能 | 子任务自身有 `sessionId` | 打开自己的会话，不继承父级；不标记 `inheritedSession` |
+| Q-4 | 功能 | 子任务及其祖先都没有关联会话 | 沿用原逻辑：新建弹窗专属空白会话，预填子任务标题，发送前只写 `pendingDialogSession` |
+| Q-5 | 功能 | 子任务弹窗预填后未发送直接关闭，再查看父级对话输入框 | 预填草稿被清除；父级会话未被归档、父任务 `sessionId` 保持不变；点「在主对话打开」则保留草稿 |
+| Q-6 | 回归 | 父级/根任务自身单击、已发送会话、`npm test`、`node --check client.js`、`check-framework.mjs .` | 根任务行为不变（已发送不预填）；全量测试通过（含 `ai-conv` 新增用例）；框架 21 PASS / 0 FAIL |
+
+验证：`test/ai-conv.test.mjs` 新增「子任务继承父级会话并预填标题」「嵌套取最近祖先 / 自有会话优先」「无关联祖先维持新建会话」用例，并断言未发送关闭清空父会话草稿且不归档；`npm test` 全量通过。
+
+*END OF PRD*
